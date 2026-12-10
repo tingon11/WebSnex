@@ -1,0 +1,9 @@
+# WebSnex — dipendenze Python.   pip install -r requirements.txt
+# Python 3.10 o successivo.
+
+# Interfaccia grafica
+customtkinter>=5.2
+pillow>=10
+
+# Controllo del browser forense (WebDriver BiDi verso Firefox, senza geckodriver)
+websockets>=13

@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------- dati personali e acquisizioni: MAI nel repository
+config.json
+cases/
+tools/
+work/
+*.pem
+*.key
+*.p12
+.env
+.env.*
+
+# ---------------------------------------------------------------- compilati e pacchetti
+dist/
+build/
+*.spec
+*.zip
+
+# ---------------------------------------------------------------- Python
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
