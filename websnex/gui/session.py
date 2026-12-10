@@ -103,6 +103,7 @@ class SessionWindow(ctk.CTkToplevel):
         self.btn_stop.pack(side="left", fill="x", expand=True)
         self.btn_folder = button(bar, "Apri cartella", lambda: self.app.open_dir(self.acq.case_dir), height=36)
         self.btn_folder.pack(side="left", padx=(theme.GAP, 0))
+        self.btn_report = button(bar, "⎙  Report PDF", self.app.make_report, height=36)   # compare a sessione sigillata
 
         log = Card(self, "Registro di audit", f)
         log.grid(row=5, column=0, sticky="nsew", padx=12, pady=(theme.GAP, 12))
@@ -182,6 +183,10 @@ class SessionWindow(ctk.CTkToplevel):
                                        text_color=theme.TEXT_SOFT)
             self._enable(False)
             self.set_stats({"evidence": self.acq.evidence, "requests": self.acq.requests})
+            if state == "stopped":
+                self.btn_stop.pack_forget()
+                self.btn_report.configure(fg_color=theme.BTN, hover_color=theme.BTN_HOVER, text_color=theme.BTN_TEXT)
+                self.btn_report.pack(side="left", fill="x", expand=True, before=self.btn_folder)
 
     def _tick(self) -> None:
         if not self.winfo_exists():

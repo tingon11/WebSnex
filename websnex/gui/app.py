@@ -21,7 +21,8 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from .. import __version__, custody, firefox, ntp, tools
+from .. import __version__, custody, firefox, ntp, report, tools
+from ..acquisition import _safe
 from ..acquisition import Acquisition
 from ..paths import CONFIG_FILE, DEFAULT_CASES_DIR, TOOLS_DIR, writable
 from ..settings import PROFILE_MODES, PROXY_MODES, Settings
@@ -226,6 +227,8 @@ class App(ctk.CTk):
         section("Casi")
         place(button(side, "Salva configurazione", self._save))
         place(button(side, "Apri cartella dei casi", lambda: self.open_dir(self._cases_dir())))
+        self.btn_report = button(side, "⎙  Report PDF del caso", self.make_report)
+        place(self.btn_report)
         place(button(side, "⛓  Controlla un registro…", self._verify_custody))
 
         section("Verifiche")
@@ -384,6 +387,8 @@ class App(ctk.CTk):
         switch(c, "shot_on_load", "Un'istantanea da sola a ogni pagina caricata")
         c = card("evidence", "Registrazione continua", 0, 1)
         note(c, "Quello che viene registrato da solo per tutta la sessione, senza che l'operatore faccia nulla.")
+        switch(c, "html_on_load", "Sorgente e impronta di ogni pagina caricata")
+        switch(c, "hash_downloads", "File scaricati nella cartella della sessione, con impronta")
         switch(c, "network_log", "Registro HTTP: ogni richiesta e risposta, con intestazioni e orari")
         switch(c, "har_export", "Archivio HAR 1.2", soon=True)
         switch(c, "video", "Filmato della sessione", soon=True)
@@ -724,6 +729,41 @@ class App(ctk.CTk):
         except (OSError, ValueError) as e:
             ok, text = False, f"non leggibile: {e}"
         self.say(("Registro integro: " if ok else "REGISTRO ALTERATO: ") + text + f"  ({p})", "ok" if ok else "err")
+
+    # ================================================================ report
+    def make_report(self) -> None:
+        """Report PDF del caso indicato nella scheda Caso (tutte le sue sessioni)."""
+        if self.acq and (self.acq.running or (self.acq.custody and not self.acq.custody.closed)):
+            self.say("Chiudi e sigilla la sessione prima di creare il report.", "err")
+            return
+        self._collect()
+        s = Settings(**self.settings.as_dict())
+        if not s.case_number:
+            self._show_tab("case")
+            self.say("Indica il numero del caso di cui vuoi il report.", "err")
+            return
+        case_root = os.path.join(os.path.normpath(s.output_dir or DEFAULT_CASES_DIR), _safe(s.case_number))
+        if not os.path.isfile(os.path.join(case_root, "audit.jsonl")):
+            self.say(f"Il caso {s.case_number} non ha ancora sessioni: nessun registro in {case_root}", "err")
+            return
+        self.btn_report.configure(state="disabled")
+
+        def run():
+            try:
+                pdf, _html = report.build(case_root, s, lambda t: self.ui(lambda: self.say("Report: " + t)))
+                msg, kind = f"Report creato: {pdf}", "ok"
+            except Exception as e:  # noqa: BLE001
+                pdf, msg, kind = "", f"Report non riuscito: {e}", "err"
+
+            def done():
+                self.btn_report.configure(state="normal")
+                self.say(msg, kind)
+                if self.session and self.session.winfo_exists():
+                    self.session.write(time.strftime("%H:%M:%S") + "  " + msg, kind)
+                if pdf and sys.platform == "win32":
+                    os.startfile(pdf)  # noqa: S606
+            self.ui(done)
+        threading.Thread(target=run, daemon=True).start()
 
     # ================================================================ sessione
     def _toggle_session(self) -> None:

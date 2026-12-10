@@ -52,6 +52,8 @@ class Settings:
     shot_visible: bool = True
     shot_full_page: bool = True
     shot_on_load: bool = False          # screenshot automatico a ogni pagina caricata
+    html_on_load: bool = True           # sorgente (con impronta) di ogni pagina caricata, da solo
+    hash_downloads: bool = True         # i file scaricati vanno nella cartella della sessione e ricevono l'impronta
     save_html: bool = True              # sorgente DOM della pagina (outerHTML)
     network_log: bool = True            # registro HTTP (JSONL) da WebDriver BiDi
     har_export: bool = False            # HAR 1.2 (in arrivo)

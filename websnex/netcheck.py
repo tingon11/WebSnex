@@ -42,7 +42,7 @@ def _whois_query(server: str, query: str, timeout: float = 8.0) -> str:
             data += chunk
             if len(data) > 200_000:
                 break
-    return data.decode("utf-8", "replace")
+    return data.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def whois(host: str) -> str:

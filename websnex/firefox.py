@@ -110,7 +110,7 @@ def _pref(name: str, value) -> str:
     return f'user_pref("{name}", {v});\n'
 
 
-def write_profile(profile_dir: str, s: Settings) -> dict:
+def write_profile(profile_dir: str, s: Settings, download_dir: str = "") -> dict:
     """Profilo isolato: niente telemetria, aggiornamenti, primo avvio, sincronizzazione; proxy da Config.
     Restituisce le preferenze impostate (vanno nel registro di audit)."""
     os.makedirs(profile_dir, exist_ok=True)
@@ -148,9 +148,15 @@ def write_profile(profile_dir: str, s: Settings) -> dict:
         "intl.accept_languages": s.accept_language,
         # le risposte JSON si vedono come sono arrivate, non nel visualizzatore di Firefox
         "devtools.jsonview.enabled": False,
-        # download sempre chiesti: l'operatore decide dove salvarli
-        "browser.download.useDownloadDir": False,
     }
+    if download_dir:
+        # i file scaricati finiscono nella cartella della sessione, dove ricevono subito la loro impronta
+        prefs.update({"browser.download.useDownloadDir": True, "browser.download.folderList": 2,
+                      "browser.download.dir": download_dir, "browser.download.always_ask_before_handling_new_types": False,
+                      "browser.download.manager.addToRecentDocs": False,
+                      "browser.download.alwaysOpenPanel": False})
+    else:
+        prefs["browser.download.useDownloadDir"] = False
     if s.disable_cache:
         prefs["browser.cache.disk.enable"] = False
     mode = (s.proxy_mode or "").upper()
@@ -184,11 +190,13 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings) -> subprocess.Popen:
+def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings, headless: bool = False) -> subprocess.Popen:
     args = [info.path, "--profile", profile_dir, "--no-remote", "--new-instance",
             "--remote-debugging-port", str(port)]
     if str(s.window_width).isdigit() and str(s.window_height).isdigit():
         args += ["--width", str(s.window_width), "--height", str(s.window_height)]
+    if headless:
+        args.append("--headless")
     args.append("about:blank")
     env = dict(os.environ, MOZ_CRASHREPORTER_DISABLE="1", MOZ_LEGACY_PROFILES="1")
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)

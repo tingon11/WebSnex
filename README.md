@@ -24,7 +24,8 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
     cases/<caso>/            un caso
         audit.jsonl          registro di audit: ogni operazione, a catena di hash (riprende a ogni sessione)
         case.json            dati del caso, dell'operatore e dell'ambiente
-        <AAAAMMGG-HHMMSS>/   una sessione: screenshots/, html/, network/, manifest.json(.sha256)
+        <AAAAMMGG-HHMMSS>/   una sessione: screenshots/, html/, downloads/, network/, manifest.json(.sha256)
+        reports/             report del caso in PDF e HTML (pulsante "Report PDF del caso")
 
 ## Codice
 
@@ -33,6 +34,7 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
     websnex/custody.py       registro di audit a catena di hash, hash dei file, verifica
     websnex/firefox.py       ricerca di Firefox, profilo isolato, avvio
     websnex/netcheck.py      DNS, whois, traceroute del sito
+    websnex/report.py        report del caso; il PDF lo stampa il Firefox portable senza finestra
     websnex/tools.py         componenti di terze parti in tools/
     websnex/gui/             interfaccia (app.py pannello, session.py finestra della sessione)
     dev/make_logo.py         rigenera logo e icona (carattere Panchang)
@@ -40,4 +42,4 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
 ## Non ancora attivo (già previsto nel pannello)
 
 Filmato della sessione, archivio HAR, copia dei pacchetti in pcapng, marca temporale RFC 3161, firma del
-manifest, report.
+manifest.

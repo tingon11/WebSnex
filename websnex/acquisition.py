@@ -71,13 +71,17 @@ class Acquisition:
         self._net_lock = threading.Lock()
         self._top: list[str] = []
         self._pre: threading.Thread | None = None
+        self._dl_lock = threading.Lock()
+        self._dl_seen: set[str] = set()
+        self._service: set[str] = set()        # schede di servizio (rilievo dell'IP): non sono pagine visitate
+        self.downloads_dir = ""
 
     # ------------------------------------------------------------------ helpers
     def log(self, text: str, kind: str = "") -> None:
         self.emit("log", (time.strftime("%H:%M:%S") + "  " + text, kind))
 
     def record(self, event: str, text: str, **details) -> dict:
-        entry = self.custody.add(event, **details) if self.custody else {}
+        entry = self.custody.add(event, descr=text, **details) if self.custody else {}
         self.log(text)
         return entry
 
@@ -102,11 +106,11 @@ class Acquisition:
         self.ff = firefox.find(s.firefox_path)
         if not self.ff:
             raise RuntimeError("Firefox non trovato: installa Firefox ESR o indica il percorso nella scheda Browser.")
-        base = s.output_dir or DEFAULT_CASES_DIR
+        base = os.path.normpath(s.output_dir or DEFAULT_CASES_DIR)
         self.session_id = datetime.now().strftime("%Y%m%d-%H%M%S")
         self.case_root = os.path.join(base, _safe(s.case_number))
         self.case_dir = os.path.join(self.case_root, self.session_id)
-        for sub in ("screenshots", "html", "network"):
+        for sub in ("screenshots", "html", "network", "downloads"):
             os.makedirs(os.path.join(self.case_dir, sub), exist_ok=True)
         audit_path = os.path.join(self.case_root, "audit.jsonl")
         resumed = os.path.isfile(audit_path)
@@ -152,7 +156,8 @@ class Acquisition:
             self.profile_dir = os.path.join(self.case_dir, "profile")
         else:
             self.profile_dir = os.path.join(WORK_DIR, "profile-" + self.session_id)   # dentro il programma: portable
-        prefs = firefox.write_profile(self.profile_dir, s)
+        self.downloads_dir = os.path.join(self.case_dir, "downloads")
+        prefs = firefox.write_profile(self.profile_dir, s, self.downloads_dir if s.hash_downloads else "")
         port = firefox.free_port()
         self.proc = firefox.launch(self.ff, self.profile_dir, port, s)
         self.record("browser_avviato", f"{self.ff.label()} avviato (pid {self.proc.pid}), profilo isolato",
@@ -169,6 +174,10 @@ class Acquisition:
             self.record("bidi", f"WebDriver BiDi collegato ({caps.get('browserName', '')} "
                                 f"{caps.get('browserVersion', '')})", capabilities=caps)
             self.bidi.call("session.subscribe", {"events": (NET_EVENTS if s.network_log else []) + PAGE_EVENTS})
+            try:                               # la fine dei download e' un evento recente: se manca, si rimedia alla chiusura
+                self.bidi.call("session.subscribe", {"events": ["browsingContext.downloadEnd"]})
+            except BiDiError:
+                pass
             tree = self.bidi.call("browsingContext.getTree", {"maxDepth": 0})
             self._top = [c["context"] for c in tree.get("contexts", [])]
         except BiDiError:
@@ -210,7 +219,7 @@ class Acquisition:
                     return
                 utc, _ = now()
                 path = os.path.join(self.case_dir, "network", f"{key}_{_safe(host)}.txt")
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
                     f.write(f"# WebSnex {__version__} · {label} · {host} · {utc}\n{text}")
                 if self.custody and not self.custody.closed:
                     self._hash_and_record("rilievo_rete", path, f"{label} di {host}", survey=key, host=host)
@@ -222,6 +231,7 @@ class Acquisition:
         ctx = None
         try:
             ctx = self.bidi.call("browsingContext.create", {"type": "tab", "background": True})["context"]
+            self._service.add(ctx)
             self.bidi.call("browsingContext.navigate", {"context": ctx, "url": self.s.ip_check_url, "wait": "complete"},
                            timeout=25)
             r = self.bidi.call("script.evaluate", {"expression": "document.body ? document.body.innerText : ''",
@@ -259,21 +269,50 @@ class Acquisition:
             if params.get("context") in self._top:
                 self._top.remove(params["context"])
         elif method == "browsingContext.load":
-            if params.get("context") in self._top and params.get("url") not in ("about:blank", ""):
+            if params.get("context") in self._top and params.get("context") not in self._service \
+                    and params.get("url") not in ("about:blank", ""):
                 self.record("pagina_caricata", f"pagina caricata: {params.get('url')}", url=params.get("url"),
                             context=params.get("context"))
                 self._stats()
-                if self.s.shot_on_load and self.s.shot_visible:
-                    threading.Thread(target=self._safe_shot, args=(params.get("context"),), daemon=True).start()
+                if (self.s.shot_on_load and self.s.shot_visible) or self.s.html_on_load:
+                    threading.Thread(target=self._on_load, args=(params.get("context"),), daemon=True).start()
         elif method == "browsingContext.downloadWillBegin":
-            self.record("download", f"download avviato: {params.get('url')}", url=params.get("url"),
+            self.record("download_avviato", f"download avviato: {params.get('url')}", url=params.get("url"),
                         filename=params.get("suggestedFilename"))
+        elif method == "browsingContext.downloadEnd":
+            path = params.get("filepath") or ""
+            if params.get("status") == "complete" and path:
+                threading.Thread(target=self._download_done, args=(path, params.get("url", "")), daemon=True).start()
+            else:
+                self.record("download_annullato", f"download non completato: {params.get('url')}",
+                            url=params.get("url"), status=params.get("status"))
 
-    def _safe_shot(self, ctx) -> None:
+    def _on_load(self, ctx) -> None:
+        """A ogni pagina caricata: sorgente con impronta e, se chiesto, istantanea."""
         try:
-            self.screenshot(full=False, context=ctx)
+            if self.s.html_on_load:
+                self.save_html(context=ctx, auto=True)
+            if self.s.shot_on_load and self.s.shot_visible:
+                self.screenshot(full=False, context=ctx)
         except Exception as e:  # noqa: BLE001
-            self.log(f"screenshot automatico non riuscito: {e}", "err")
+            if not self.stopping:
+                self.log(f"acquisizione automatica della pagina non riuscita: {e}", "err")
+
+    def _download_done(self, path: str, url: str = "") -> None:
+        """Impronta di un file scaricato (una volta sola per file)."""
+        with self._dl_lock:
+            key = os.path.normcase(os.path.abspath(path))
+            if key in self._dl_seen or not os.path.isfile(path):
+                return
+            self._dl_seen.add(key)
+        try:
+            if os.path.commonpath([key, os.path.normcase(self.case_dir)]) != os.path.normcase(self.case_dir):
+                raise ValueError
+            self._hash_and_record("download", path, "file scaricato", url=url)
+        except ValueError:                     # salvato fuori dalla sessione: impronta si', percorso assoluto
+            hashes = file_hashes(path, self.algos)
+            self.record("download", f"file scaricato fuori dalla sessione: {path}  sha256 {hashes['sha256'][:16]}…",
+                        external_path=path, size=os.path.getsize(path), hashes=hashes, url=url)
 
     def _on_closed(self) -> None:
         if self.running and not self.stopping:
@@ -284,6 +323,8 @@ class Acquisition:
         """La scheda in primo piano (la prima con documento visibile e fuoco)."""
         best = None
         for ctx in list(self._top):
+            if ctx in self._service:
+                continue
             try:
                 r = self.bidi.call("script.evaluate", {
                     "expression": "document.visibilityState + '|' + document.hasFocus()",
@@ -329,8 +370,8 @@ class Acquisition:
                               kind="full_page" if full else "viewport", url=url, title=title)
         return path
 
-    def save_html(self) -> str:
-        ctx = self.active_context()
+    def save_html(self, context: str | None = None, auto: bool = False) -> str:
+        ctx = context or self.active_context()
         url, title = self._page_info(ctx)
         r = self.bidi.call("script.evaluate", {
             "expression": "(document.doctype ? new XMLSerializer().serializeToString(document.doctype) + '\\n' : '')"
@@ -339,7 +380,8 @@ class Acquisition:
         path = os.path.join(self.case_dir, "html", self._next_name("dom.html"))
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(str(r.get("result", {}).get("value", "")))
-        self._hash_and_record("html", path, "sorgente DOM salvato", url=url, title=title)
+        self._hash_and_record("html", path, "sorgente della pagina" + (" (automatico)" if auto else ""), url=url,
+                              title=title, auto=auto)
         return path
 
     def note(self, text: str) -> None:
@@ -384,6 +426,11 @@ class Acquisition:
         with self._net_lock:
             if self._net:
                 self._net.close()
+        if self.downloads_dir and os.path.isdir(self.downloads_dir):      # download sfuggiti all'evento di fine
+            for root, _dirs, names in os.walk(self.downloads_dir):
+                for n in sorted(names):
+                    if not n.endswith(".part"):
+                        self._download_done(os.path.join(root, n))
         net = os.path.join(self.case_dir, "network", "http-log.jsonl")
         if os.path.isfile(net):
             self._hash_and_record("registro_rete", net, f"registro di rete chiuso ({self.requests} richieste)",
