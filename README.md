@@ -20,6 +20,8 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
 
     config.json              configurazione (non va nel repository)
     tools/firefox/           Firefox ESR scaricato dalla scheda Componenti (verificato con SHA-512 di Mozilla)
+    tools/wireshark/         Wireshark estratto dal pacchetto ufficiale (dumpcap per la copia dei pacchetti)
+    tools/npcap/             installer di Npcap (il driver va installato: unica eccezione al portable)
     work/                    temporanei: profili usa e getta, download
     cases/<caso>/            un caso
         audit.jsonl          registro di audit: ogni operazione, a catena di hash (riprende a ogni sessione)
@@ -35,11 +37,12 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
     websnex/firefox.py       ricerca di Firefox, profilo isolato, avvio
     websnex/netcheck.py      DNS, whois, traceroute del sito
     websnex/report.py        report del caso; il PDF lo stampa il Firefox portable senza finestra
+    websnex/capture.py       copia dei pacchetti in pcapng: dumpcap + Npcap, oppure pktmon (non ancora collaudato)
     websnex/tools.py         componenti di terze parti in tools/
     websnex/gui/             interfaccia (app.py pannello, session.py finestra della sessione)
     dev/make_logo.py         rigenera logo e icona (carattere Panchang)
 
 ## Non ancora attivo (già previsto nel pannello)
 
-Filmato della sessione, archivio HAR, copia dei pacchetti in pcapng, marca temporale RFC 3161, firma del
+Filmato della sessione, archivio HAR, marca temporale RFC 3161, firma del
 manifest.

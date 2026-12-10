@@ -42,9 +42,11 @@ EVENT_NAMES = {
     "screenshot": "Istantanea", "html": "Sorgente della pagina", "nota": "Annotazione", "download": "File scaricato", "download_avviato": "Download avviato",
     "download_annullato": "Download non completato",
     "registro_rete": "Registro di rete", "profilo": "Profilo del browser", "sessione_chiusa": "Sessione chiusa",
-    "sigillo": "Sigillo", "report": "Report",
+    "sigillo": "Sigillo", "report": "Report", "cattura_avviata": "Copia dei pacchetti avviata",
+    "cattura_non_avviata": "Copia dei pacchetti non avviata", "cattura_pacchetti": "Copia dei pacchetti",
+    "chiavi_tls": "Chiavi TLS",
 }
-EVIDENCE = ("screenshot", "html", "download", "rilievo_rete", "registro_rete")
+EVIDENCE = ("screenshot", "html", "download", "rilievo_rete", "registro_rete", "cattura_pacchetti", "chiavi_tls")
 SURVEY_NAMES = {"dns": "Indirizzi IP del sito (DNS)", "whois": "Intestatario del dominio (whois)",
                 "traceroute": "Strada fino al sito (traceroute)"}
 MAX_SURVEY_LINES = 70
@@ -157,6 +159,21 @@ def _hashes(e: dict) -> str:
     return "<br>".join(f"{_e(a.upper())} {_e(h)}" for a, h in (e.get("hashes") or {}).items())
 
 
+def _capture_text(started: dict, failed: dict, closed: dict) -> str:
+    if failed:
+        return f'<span class="warn">non avviata: {_e(failed.get("error"))}</span>'
+    if not started:
+        return ""
+    text = f"{started.get('engine')} · scheda {started.get('interface')}"
+    if started.get("wireshark_version"):
+        text += f" · Wireshark {started.get('wireshark_version')} · Npcap {started.get('npcap_version')}"
+    if closed.get("packets"):
+        text += f" · {closed['packets']} pacchetti, dal {closed.get('first_packet')} al {closed.get('last_packet')}"
+    if closed and closed.get("readable") is False:
+        return _e(text) + ' · <span class="bad">file non leggibile da capinfos</span>'
+    return _e(text)
+
+
 def _session_html(case_root: str, sid: str, rows: list[dict]) -> str:
     first = lambda ev: next((r for r in rows if r.get("event") == ev), {})  # noqa: E731
     opened, closed, seal = first("sessione_aperta"), first("sessione_chiusa"), first("sigillo")
@@ -202,6 +219,8 @@ def _session_html(case_root: str, sid: str, rows: list[dict]) -> str:
         ("Orologio del PC", ntp_text),
         ("Uscita in rete", _e("diretta" if proxy == "nessuno" else proxy)),
         ("VPN dichiarata", _e(sett.get("vpn_note"))),
+        ("Copia dei pacchetti", _capture_text(first("cattura_avviata"), first("cattura_non_avviata"),
+                                              first("cattura_pacchetti"))),
         ("IP pubblico di uscita", (f'<span class="mono">{_e(ip.get("response"))}</span> <span class="small">'
                                    f'({_e(ip.get("source"))})</span>') if ip.get("response")
          else (f'<span class="warn">non rilevato: {_e(ip.get("error"))}</span>' if ip else "")),

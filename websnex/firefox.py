@@ -190,7 +190,8 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings, headless: bool = False) -> subprocess.Popen:
+def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings, headless: bool = False,
+           tls_keys: str = "") -> subprocess.Popen:
     args = [info.path, "--profile", profile_dir, "--no-remote", "--new-instance",
             "--remote-debugging-port", str(port)]
     if str(s.window_width).isdigit() and str(s.window_height).isdigit():
@@ -199,4 +200,7 @@ def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings, headless
         args.append("--headless")
     args.append("about:blank")
     env = dict(os.environ, MOZ_CRASHREPORTER_DISABLE="1", MOZ_LEGACY_PROFILES="1")
+    env.pop("SSLKEYLOGFILE", None)
+    if tls_keys:                           # Firefox scrive qui le chiavi delle connessioni TLS (formato NSS)
+        env["SSLKEYLOGFILE"] = tls_keys
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)

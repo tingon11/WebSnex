@@ -31,7 +31,7 @@ import time
 from datetime import datetime
 from typing import Callable
 
-from . import __version__, firefox, netcheck, ntp, tools
+from . import __version__, capture, firefox, netcheck, ntp, tools
 from .bidi import BiDi, BiDiError
 from .custody import Custody, file_hashes, now
 from .paths import DEFAULT_CASES_DIR, WORK_DIR
@@ -73,6 +73,8 @@ class Acquisition:
         self._pre: threading.Thread | None = None
         self._dl_lock = threading.Lock()
         self._dl_seen: set[str] = set()
+        self.cap: capture.Capture | None = None
+        self.tls_keys = ""
         self._service: set[str] = set()        # schede di servizio (rilievo dell'IP): non sono pagine visitate
         self.downloads_dir = ""
 
@@ -158,8 +160,19 @@ class Acquisition:
             self.profile_dir = os.path.join(WORK_DIR, "profile-" + self.session_id)   # dentro il programma: portable
         self.downloads_dir = os.path.join(self.case_dir, "downloads")
         prefs = firefox.write_profile(self.profile_dir, s, self.downloads_dir if s.hash_downloads else "")
+        if s.pcap:                             # la copia dei pacchetti parte prima del browser: non perde l'inizio
+            try:
+                self.cap = capture.start(os.path.join(self.case_dir, "network"))
+                i = self.cap.info
+                self.record("cattura_avviata", f"copia dei pacchetti avviata: {i['engine']} sulla scheda "
+                                               f"{i.get('interface', '?')}", **{k: v for k, v in i.items() if k != "file"})
+                if s.tls_keys:
+                    self.tls_keys = os.path.join(self.case_dir, "network", "tls-keys.log")
+            except Exception as e:  # noqa: BLE001 - senza cattura la sessione prosegue, ma il registro lo dice
+                self.record("cattura_non_avviata", f"copia dei pacchetti NON avviata: {e}", error=str(e))
+                self.log("la sessione prosegue senza copia dei pacchetti", "warn")
         port = firefox.free_port()
-        self.proc = firefox.launch(self.ff, self.profile_dir, port, s)
+        self.proc = firefox.launch(self.ff, self.profile_dir, port, s, tls_keys=self.tls_keys)
         self.record("browser_avviato", f"{self.ff.label()} avviato (pid {self.proc.pid}), profilo isolato",
                     pid=self.proc.pid, profile=self.profile_dir, bidi_port=port,
                     proxy=s.proxy_mode, prefs=prefs)
@@ -426,6 +439,19 @@ class Acquisition:
         with self._net_lock:
             if self._net:
                 self._net.close()
+        if self.cap:
+            try:
+                files = self.cap.stop()
+                info = {k: v for k, v in self.cap.info.items() if k not in ("file", "device")}
+                for path in files:
+                    self._hash_and_record("cattura_pacchetti", path, f"copia dei pacchetti chiusa "
+                                          f"({info.get('packets', '?')} pacchetti)", **info)
+                if not files:
+                    self.record("cattura_pacchetti", "copia dei pacchetti: nessun file prodotto", **info)
+            except Exception as e:  # noqa: BLE001
+                self.record("cattura_pacchetti", f"chiusura della copia dei pacchetti non riuscita: {e}", error=str(e))
+        if self.tls_keys and os.path.isfile(self.tls_keys):
+            self._hash_and_record("chiavi_tls", self.tls_keys, "chiavi TLS della sessione")
         if self.downloads_dir and os.path.isdir(self.downloads_dir):      # download sfuggiti all'evento di fine
             for root, _dirs, names in os.walk(self.downloads_dir):
                 for n in sorted(names):

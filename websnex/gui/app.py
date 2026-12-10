@@ -21,7 +21,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from .. import __version__, custody, firefox, ntp, report, tools
+from .. import __version__, capture, custody, firefox, ntp, report, tools
 from ..acquisition import _safe
 from ..acquisition import Acquisition
 from ..paths import CONFIG_FILE, DEFAULT_CASES_DIR, TOOLS_DIR, writable
@@ -78,6 +78,7 @@ class App(ctk.CTk):
         self._show_tab("case")
         self._detect_firefox()
         self._tool_status()
+        self._capture_status()
         self._refresh_summary()
         self.after(100, self._pump)
         if self.settings.ntp_check:
@@ -233,7 +234,7 @@ class App(ctk.CTk):
 
         section("Verifiche")
         place(button(side, "◷  Confronta l'ora con NTP", self._check_ntp))
-        place(button(side, "Cerca Firefox", self._detect_firefox))
+        place(button(side, "Aggiorna lo stato dei componenti", self._detect_firefox))
 
         section("Stato")
         box = ctk.CTkFrame(side, fg_color=theme.PANEL_2, corner_radius=4, border_width=1,
@@ -373,9 +374,16 @@ class App(ctk.CTk):
         switch(c, "pre_whois", "Intestatario del dominio (whois)")
         switch(c, "pre_trace", "Strada fino al sito (traceroute)")
         c = card("net", "Traffico grezzo", 1, 0, span=2)
-        note(c, "Oltre al registro HTTP del browser, la copia completa dei pacchetti scambiati (pcapng). "
-                "Richiede Npcap installato e diritti di amministratore.")
-        switch(c, "pcap", "Copia dei pacchetti in pcapng", soon=True)
+        note(c, "Oltre al registro HTTP del browser, la copia completa dei pacchetti (pcapng) della scheda di "
+                "rete da cui il PC esce: contiene tutto il traffico del PC in quei minuti, non solo quello del "
+                "browser forense, quindi chiudi gli altri programmi. La fa dumpcap, il motore di Wireshark, con "
+                "il driver Npcap (scheda Componenti); dove Npcap manca si usa pktmon di Windows, che chiede "
+                "l'avvio come amministratore. Con le chiavi TLS il traffico cifrato della sessione si può "
+                "rileggere in chiaro con Wireshark.")
+        switch(c, "pcap", "Copia dei pacchetti in pcapng")
+        switch(c, "tls_keys", "Salva anche le chiavi TLS della sessione")
+        self.pcap_label = ctk.CTkLabel(c.body, text="", font=f.mono, text_color=theme.TEXT_SOFT, anchor="w")
+        self.pcap_label.grid(row=c._r, column=0, columnspan=3, sticky="ew", pady=(6, 0))
 
         # ---- Prove
         c = card("evidence", "Che cosa si può fissare", 0, 0)
@@ -465,11 +473,39 @@ class App(ctk.CTk):
         button(row, "Rimuovi", self._remove_firefox, danger=True, width=110).pack(side="left", padx=(theme.GAP, 0))
         button(row, "Apri cartella tools", lambda: self.open_dir(TOOLS_DIR), width=150).pack(
             side="left", padx=(theme.GAP, 0))
-        c = card("tools", "Tutto in una cartella", 1, 0, span=2)
+        c = card("tools", "Wireshark · dumpcap", 1, 0)
+        note(c, "Il motore che copia i pacchetti di rete. Il pacchetto ufficiale di Wireshark viene scaricato, "
+                "confrontato con l'impronta SHA-256 pubblicata da Wireshark ed estratto in 'tools' senza "
+                "installarlo. Nella stessa cartella c'è anche Wireshark, per rileggere le catture.")
+        self.ws_label = ctk.CTkLabel(c.body, text="", font=f.mono, text_color=theme.TEXT_SOFT, anchor="w",
+                                     justify="left")
+        self.ws_label.grid(row=c._r, column=0, columnspan=3, sticky="ew")
+        self.ws_bar = ctk.CTkProgressBar(c.body, height=4)
+        self.ws_bar.set(0)
+        self.ws_bar.grid(row=c._r + 1, column=0, columnspan=3, sticky="ew", pady=(8, 10))
+        row = ctk.CTkFrame(c.body, fg_color="transparent")
+        row.grid(row=c._r + 2, column=0, columnspan=3, sticky="w")
+        self.btn_ws = button(row, "Scarica / aggiorna", self._download_wireshark, primary=True, width=150)
+        self.btn_ws.pack(side="left")
+        button(row, "Rimuovi", self._remove_wireshark, danger=True, width=110).pack(side="left", padx=(theme.GAP, 0))
+        c = card("tools", "Npcap · driver di cattura", 1, 1)
+        note(c, "L'unico componente che non può stare in una cartella: è un driver, e Windows lo vuole "
+                "installato. WebSnex scarica l'installer da npcap.com, ne controlla la firma digitale e lo avvia "
+                "solo quando lo chiedi tu; poi segui i suoi passi. Su un PC dove non puoi installarlo, avvia "
+                "WebSnex come amministratore: la copia dei pacchetti userà pktmon di Windows.")
+        self.np_label = ctk.CTkLabel(c.body, text="", font=f.mono, text_color=theme.TEXT_SOFT, anchor="w",
+                                     justify="left")
+        self.np_label.grid(row=c._r, column=0, columnspan=3, sticky="ew")
+        self.np_bar = ctk.CTkProgressBar(c.body, height=4)
+        self.np_bar.set(0)
+        self.np_bar.grid(row=c._r + 1, column=0, columnspan=3, sticky="ew", pady=(8, 10))
+        self.btn_np = button(c.body, "Scarica e installa Npcap…", self._install_npcap, width=220)
+        self.btn_np.grid(row=c._r + 2, column=0, columnspan=3, sticky="w")
+        c = card("tools", "Tutto in una cartella", 2, 0, span=2)
         note(c, "WebSnex non installa nulla nel sistema: configurazione, componenti, file temporanei e casi "
                 "stanno nella cartella del programma, che si può copiare su un altro PC o su una chiavetta. "
-                "I componenti delle prossime funzioni (filmato della sessione, copia dei pacchetti) si "
-                "scaricheranno da questa scheda, nella stessa cartella 'tools'.")
+                "I componenti delle prossime funzioni (filmato della sessione) si scaricheranno da questa "
+                "scheda, nella stessa cartella 'tools'.")
 
     def _build_footer(self) -> None:
         footer = ctk.CTkFrame(self, fg_color=theme.BG, corner_radius=0, height=26)
@@ -633,6 +669,73 @@ class App(ctk.CTk):
                                       text_color=theme.WARN)
             self.tool_bar.set(0)
 
+    def _capture_status(self) -> None:
+        card = tools.installed_dumpcap()
+        if card:
+            self.ws_label.configure(text=f"Wireshark {card.get('version', '?')} in tools/wireshark\n"
+                                         f"sha256 {card.get('installer_sha256', '')[:24]}…", text_color=theme.OK)
+            self.ws_bar.set(1)
+        else:
+            self.ws_label.configure(text="non scaricato", text_color=theme.WARN)
+            self.ws_bar.set(0)
+        npcap = tools.npcap_installed()
+        self.np_label.configure(text=f"Npcap {npcap} installato su questo PC" if npcap
+                                else "non installato su questo PC", text_color=theme.OK if npcap else theme.WARN)
+        self.np_bar.set(1 if npcap else 0)
+        self.btn_np.configure(text="Scarica e reinstalla Npcap…" if npcap else "Scarica e installa Npcap…")
+        engine, why = capture.available()
+        self.pcap_label.configure(text=("pronta: " if engine else "non disponibile: ") + why,
+                                  text_color=theme.OK if engine == "dumpcap" else theme.WARN)
+
+    def _tool_job(self, btn, label, bar, job, ok_text) -> None:
+        """Scaricamento di un componente fuori dal thread dell'interfaccia, con avanzamento."""
+        btn.configure(state="disabled")
+
+        def progress(phase, done, total):
+            def show():
+                mb = f"  {done / 1e6:.0f} / {total / 1e6:.0f} MB" if total > 1 else ""
+                label.configure(text=phase + mb, text_color=theme.TEXT_SOFT)
+                bar.set(done / total if total else 0)
+            self.ui(show)
+
+        def run():
+            try:
+                card = job(progress)
+                msg, kind = ok_text(card), "ok"
+            except Exception as e:  # noqa: BLE001
+                card, msg, kind = None, f"Scaricamento non riuscito: {e}", "err"
+
+            def done():
+                btn.configure(state="normal")
+                self._capture_status()
+                self.say(msg, kind)
+            self.ui(done)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _download_wireshark(self) -> None:
+        if self.acq and self.acq.running:
+            self.say("Chiudi la sessione prima di aggiornare Wireshark.", "err")
+            return
+        self._tool_job(self.btn_ws, self.ws_label, self.ws_bar, tools.install_wireshark,
+                       lambda c: f"Wireshark {c['version']} scaricato e verificato in tools/wireshark.")
+
+    def _remove_wireshark(self) -> None:
+        if self.acq and self.acq.running:
+            self.say("Chiudi la sessione prima di rimuovere Wireshark.", "err")
+            return
+        tools.remove_wireshark()
+        self._capture_status()
+        self.say("Wireshark rimosso da tools/.")
+
+    def _install_npcap(self) -> None:
+        def job(progress):
+            card = tools.download_npcap(progress)
+            tools.run_npcap_installer(card["file"])
+            return card
+        self._tool_job(self.btn_np, self.np_label, self.np_bar, job,
+                       lambda c: f"Installer di Npcap {c['version']} verificato e avviato: segui i suoi passi, poi "
+                                 "premi 'Aggiorna lo stato dei componenti'.")
+
     def _download_firefox(self) -> None:
         if self.acq and self.acq.running:
             self.say("Chiudi la sessione prima di aggiornare il browser.", "err")
@@ -671,6 +774,8 @@ class App(ctk.CTk):
         self.say("Firefox portable rimosso da tools/.")
 
     def _detect_firefox(self) -> None:
+        if hasattr(self, "pcap_label"):
+            self._capture_status()
         chosen = self.vars["firefox_path"].get().strip()
         self.ff = firefox.find(chosen)
         if chosen and not os.path.isfile(chosen):

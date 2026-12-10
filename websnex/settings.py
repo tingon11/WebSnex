@@ -45,7 +45,8 @@ class Settings:
     pre_dns: bool = True                # rilievi sul sito di partenza: risoluzione DNS
     pre_whois: bool = True              # ... whois del dominio
     pre_trace: bool = False             # ... traceroute (dal PC: non passa dal proxy)
-    pcap: bool = False                  # cattura completa del traffico in pcapng (in arrivo, richiede Npcap)
+    pcap: bool = False                  # copia completa dei pacchetti in pcapng (dumpcap + Npcap, oppure pktmon)
+    tls_keys: bool = True               # con la copia dei pacchetti: chiavi TLS della sessione, per leggerla in chiaro
     vpn_note: str = ""                  # VPN in uso (annotata nel registro di audit)
 
     # --- Formati di acquisizione
