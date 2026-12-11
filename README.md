@@ -37,7 +37,8 @@ Stessa interfaccia di PCSnex: Python + CustomTkinter, tema scuro, finestra senza
     websnex/firefox.py       ricerca di Firefox, profilo isolato, avvio
     websnex/netcheck.py      DNS, whois, traceroute del sito
     websnex/report.py        report del caso; il PDF lo stampa il Firefox portable senza finestra
-    websnex/capture.py       copia dei pacchetti in pcapng: dumpcap + Npcap, oppure pktmon (non ancora collaudato)
+    websnex/relay.py         relay locale: il browser esce solo da qui, da porte riservate (DNS compreso)
+    websnex/capture.py       copia dei pacchetti del solo browser: dumpcap + Npcap con filtro sulle porte del relay
     websnex/tools.py         componenti di terze parti in tools/
     websnex/gui/             interfaccia (app.py pannello, session.py finestra della sessione)
     dev/make_logo.py         rigenera logo e icona (carattere Panchang)

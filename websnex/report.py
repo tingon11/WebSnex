@@ -44,9 +44,10 @@ EVENT_NAMES = {
     "registro_rete": "Registro di rete", "profilo": "Profilo del browser", "sessione_chiusa": "Sessione chiusa",
     "sigillo": "Sigillo", "report": "Report", "cattura_avviata": "Copia dei pacchetti avviata",
     "cattura_non_avviata": "Copia dei pacchetti non avviata", "cattura_pacchetti": "Copia dei pacchetti",
-    "chiavi_tls": "Chiavi TLS",
+    "chiavi_tls": "Chiavi TLS", "registro_connessioni": "Registro delle connessioni",
 }
-EVIDENCE = ("screenshot", "html", "download", "rilievo_rete", "registro_rete", "cattura_pacchetti", "chiavi_tls")
+EVIDENCE = ("screenshot", "html", "download", "rilievo_rete", "registro_rete", "cattura_pacchetti",
+            "registro_connessioni", "chiavi_tls")
 SURVEY_NAMES = {"dns": "Indirizzi IP del sito (DNS)", "whois": "Intestatario del dominio (whois)",
                 "traceroute": "Strada fino al sito (traceroute)"}
 MAX_SURVEY_LINES = 70
@@ -164,7 +165,9 @@ def _capture_text(started: dict, failed: dict, closed: dict) -> str:
         return f'<span class="warn">non avviata: {_e(failed.get("error"))}</span>'
     if not started:
         return ""
-    text = f"{started.get('engine')} · scheda {started.get('interface')}"
+    text = f"solo il traffico del browser forense · {started.get('engine')} · scheda {started.get('interface')}"
+    if started.get("filter"):
+        text += f" · filtro «{started.get('filter')}»"
     if started.get("wireshark_version"):
         text += f" · Wireshark {started.get('wireshark_version')} · Npcap {started.get('npcap_version')}"
     if closed.get("packets"):
@@ -172,6 +175,49 @@ def _capture_text(started: dict, failed: dict, closed: dict) -> str:
     if closed and closed.get("readable") is False:
         return _e(text) + ' · <span class="bad">file non leggibile da capinfos</span>'
     return _e(text)
+
+
+def _connections_html(case_root: str, started: dict, log: dict, closed: dict) -> str:
+    """Come e' stata fatta la copia dei pacchetti e l'elenco delle connessioni del browser (dal relay)."""
+    if not started:
+        return ""
+    out = ["<h3>Copia dei pacchetti: metodo</h3>",
+           '<p class="small">La copia contiene soltanto il traffico del browser forense. Il browser è stato '
+           'configurato per uscire in rete unicamente attraverso un relay locale di WebSnex, che inoltra i byte '
+           'senza aprirli né modificarli (la cifratura TLS resta tra browser e sito) e apre ogni connessione, '
+           f'richieste DNS comprese, da una porta locale riservata ({_e(started.get("filter"))}), annotando porta '
+           'locale, indirizzo e porta di destinazione. dumpcap, il motore di cattura di Wireshark, ha registrato '
+           'solo quell\'intervallo di porte; alla chiusura sono stati tenuti soltanto i pacchetti delle '
+           'connessioni annotate dal relay e il resto è stato scartato'
+           + (f' ({_e(closed.get("foreign_packets_discarded"))} pacchetti estranei scartati, '
+              f'{_e(closed.get("packets"))} tenuti)' if closed.get("packets") is not None else "")
+           + '. Il registro delle connessioni qui sotto elenca ciò che il browser ha chiesto al relay ed è il '
+           'riscontro della cattura.</p>']
+    if not log.get("file"):
+        return "".join(out)
+    rows = []
+    try:
+        with open(os.path.join(case_root, log["file"].replace("/", os.sep)), encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        out.append('<p class="bad">Registro delle connessioni non leggibile.</p>')
+    rows.sort(key=lambda r: r.get("opened_utc", ""))
+    if rows:
+        out.append(f"<h3>Connessioni del browser ({len(rows)})</h3><table><tr><th>Aperta (UTC)</th><th>Nome chiesto"
+                   "</th><th>Indirizzo</th><th>Porta locale</th><th>Inviati</th><th>Ricevuti</th></tr>")
+        for r in rows[:300]:
+            where = (f'{_e(r.get("remote_ip"))}:{_e(r.get("remote_port"))}' if r.get("remote_ip")
+                     else f'<span class="warn">{_e(r.get("error"))}</span>')
+            note = ' <span class="warn">(DNS fuori dalla cattura)</span>' if r.get("dns_fallback") else ""
+            out.append(f'<tr><td class="t">{_e(str(r.get("opened_utc", ""))[11:23])}</td>'
+                       f'<td>{_e(("DNS " + r["dns"]) if r.get("dns") else str(r.get("host")) + ":" + str(r.get("port")))}'
+                       f'{note}</td><td class="mono">{where}</td>'
+                       f'<td>{_e(r.get("local_port"))}</td><td>{_size(r.get("bytes_sent"))}</td>'
+                       f'<td>{_size(r.get("bytes_received"))}</td></tr>')
+        out.append("</table>")
+        if len(rows) > 300:
+            out.append(f'<p class="small">Altre {len(rows) - 300} connessioni nel file {_e(log["file"])}.</p>')
+    return "".join(out)
 
 
 def _session_html(case_root: str, sid: str, rows: list[dict]) -> str:
@@ -241,6 +287,8 @@ def _session_html(case_root: str, sid: str, rows: list[dict]) -> str:
         elif r.get("event") == "rilievo_rete" and r.get("skipped"):
             out.append(f'<p class="small">{_e(describe(r))}</p>')
 
+    out.append(_connections_html(case_root, first("cattura_avviata"), first("registro_connessioni"),
+                                 first("cattura_pacchetti")))
     ev = [r for r in rows if r.get("event") in EVIDENCE and (r.get("file") or r.get("external_path"))]
     out.append(f"<h3>Prove della sessione ({len(ev)})</h3>")
     if ev:

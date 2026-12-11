@@ -1,86 +1,56 @@
 # WebSnex — cattura dei pacchetti.  Copyright (C) 2026 Andrea Cumini <andrea@osintinfo.net>
-"""Copia completa del traffico di rete della sessione in un file pcapng.
+"""Copia dei pacchetti del SOLO browser forense in un file pcapng.
 
-Due motori, scelti da soli:
+Il browser esce in rete attraverso il relay di WebSnex (relay.py), che usa porte locali riservate.
+dumpcap (il motore di cattura di Wireshark, in tools/wireshark, con il driver Npcap) cattura solo
+quell'intervallo di porte in un file temporaneo. Alla chiusura tshark tiene soltanto i pacchetti delle
+connessioni annotate dal relay (porta locale + indirizzo e porta di destinazione) e il file temporaneo
+viene eliminato: nel fascicolo non entra mai un pacchetto di un altro programma.
 
-    dumpcap   il motore di cattura di Wireshark (tools/wireshark) con il driver Npcap: lo standard.
-              Non servono diritti di amministratore se Npcap e' installato con le opzioni predefinite.
-    pktmon    lo strumento di Windows 10/11, quando Npcap manca: nessuna installazione, ma servono i
-              diritti di amministratore; la traccia .etl viene convertita in pcapng alla chiusura.
-
-    cap = capture.start(folder)      # None + motivo se non si puo' catturare
-    files = cap.stop()               # file prodotti (pcapng), da sigillare con l'impronta
+    cap = capture.Capture(folder, device, bpf)    # RuntimeError se dumpcap non parte
+    path = cap.stop(relay.flows)                  # file pcapng ripulito, da sigillare con l'impronta
 """
 from __future__ import annotations
 
-import ctypes
 import os
 import subprocess
 import sys
 import time
 
 from . import tools
+from .paths import WORK_DIR
 
 _NO_WINDOW = 0x08000000
 
 
-def is_admin() -> bool:
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except (AttributeError, OSError):
-        return False
-
-
-def route_interface() -> tuple[str, str]:
-    """(dispositivo Npcap, nome) della scheda da cui il PC esce in Internet (anche una VPN); ('', '') se ignota."""
-    script = ("$r = Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1; "
-              "$a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex; $a.InterfaceGuid + '|' + $a.Name")
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                           capture_output=True, text=True, timeout=30, creationflags=_NO_WINDOW)
-        guid, _, name = r.stdout.strip().partition("|")
-        if guid.startswith("{"):
-            return "\\Device\\NPF_" + guid, name
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return "", ""
-
-
-def available() -> tuple[str, str]:
-    """(motore, spiegazione): 'dumpcap', 'pktmon' oppure '' con il motivo per cui non si puo' catturare."""
+def available() -> tuple[bool, str]:
+    """(si puo' catturare, spiegazione)."""
     if sys.platform != "win32":
-        return "", "la cattura dei pacchetti è disponibile su Windows"
-    npcap = tools.npcap_installed()
-    if npcap and os.path.isfile(tools.DUMPCAP_EXE):
-        return "dumpcap", f"dumpcap con Npcap {npcap}"
-    if is_admin():
-        return "pktmon", "pktmon di Windows (Npcap o dumpcap mancanti)"
+        return False, "la copia dei pacchetti è disponibile su Windows"
     if not os.path.isfile(tools.DUMPCAP_EXE):
-        return "", "manca dumpcap: scaricalo dalla scheda Componenti"
-    return "", "manca il driver Npcap: installalo dalla scheda Componenti (oppure avvia WebSnex come amministratore)"
+        return False, "manca dumpcap: scarica Wireshark dalla scheda Componenti"
+    npcap = tools.npcap_installed()
+    if not npcap:
+        return False, "manca il driver Npcap: installalo dalla scheda Componenti"
+    return True, f"dumpcap con Npcap {npcap}, solo il traffico del browser forense"
 
 
 class Capture:
-    engine = ""
-    info: dict
-
-    def stop(self) -> list[str]:
-        raise NotImplementedError
-
-
-class DumpcapCapture(Capture):
-    engine = "dumpcap"
-
-    def __init__(self, folder: str) -> None:
+    def __init__(self, folder: str, device: str, bpf: str, interface: str = "") -> None:
+        ok, why = available()
+        if not ok:
+            raise RuntimeError(why)
         self.path = os.path.join(folder, "capture.pcapng")
-        device, name = route_interface()
-        args = [tools.DUMPCAP_EXE, "-q", "-w", self.path]
+        # la cattura grezza (tutto l'intervallo di porte riservate) sta fra i temporanei e viene eliminata
+        os.makedirs(WORK_DIR, exist_ok=True)
+        self.raw = os.path.join(WORK_DIR, f"capture-raw-{os.getpid()}-{int(time.time())}.pcapng")
+        args = [tools.DUMPCAP_EXE, "-q", "-w", self.raw, "-f", bpf]
         if device:
             args += ["-i", device]
         card = tools.installed_dumpcap() or {}
         self.info = {"engine": "dumpcap", "wireshark_version": card.get("version", "?"),
                      "wireshark_sha256": card.get("installer_sha256", ""), "npcap_version": tools.npcap_installed(),
-                     "interface": name or "predefinita di dumpcap", "device": device, "file": self.path}
+                     "interface": interface or "predefinita di dumpcap", "device": device, "filter": bpf}
         self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                      creationflags=_NO_WINDOW)
         time.sleep(1.2)
@@ -88,19 +58,59 @@ class DumpcapCapture(Capture):
             err = (self.proc.stderr.read() or b"").decode("oem", "replace").strip()
             raise RuntimeError(f"dumpcap non è partito: {err[-300:] or 'errore sconosciuto'}")
 
-    def stop(self) -> list[str]:
-        # il browser e' gia' chiuso: un attimo perche' gli ultimi pacchetti arrivino nel file, poi si ferma dumpcap
-        time.sleep(1.5)
+    def stop(self, flows: list[tuple[str, str, int, int]]) -> str:
+        """Ferma dumpcap e lascia nel fascicolo solo i pacchetti delle connessioni annotate dal relay.
+        flows: (tcp|udp, indirizzo remoto, porta remota, porta locale)."""
+        time.sleep(1.5)        # browser e relay sono gia' chiusi: gli ultimi pacchetti arrivano nel file
         if self.proc.poll() is None:
             self.proc.terminate()
             try:
                 self.proc.wait(5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-        if not os.path.isfile(self.path):
-            return []
-        self.info.update(inspect(self.path))
-        return [self.path]
+        if not os.path.isfile(self.raw):
+            return ""
+        try:
+            raw_packets = int(inspect(self.raw).get("packets", 0) or 0)
+            self._keep_only(flows)
+            self.info.update(inspect(self.path))
+            kept = int(self.info.get("packets", 0) or 0)
+            self.info.update(flows=len(set(flows)), packets_in_port_range=raw_packets,
+                             foreign_packets_discarded=raw_packets - kept)
+        finally:
+            for p in [self.raw] + self._parts:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        return self.path if os.path.isfile(self.path) else ""
+
+    _parts: list[str] = []
+
+    def _keep_only(self, flows) -> None:
+        tshark = os.path.join(tools.WIRESHARK_DIR, "tshark.exe")
+        mergecap = os.path.join(tools.WIRESHARK_DIR, "mergecap.exe")
+        clauses = []
+        for proto, addr, rport, lport in sorted(set(flows)):
+            ip = "ipv6.addr" if ":" in addr else "ip.addr"
+            clauses.append(f"({ip}=={addr} && {proto}.port=={int(rport)} && {proto}.port=={int(lport)})")
+        if not clauses:
+            clauses = ["frame.number==0"]                     # nessuna connessione: file vuoto ma valido
+        self._parts = []
+        for i in range(0, len(clauses), 120):                # a blocchi: la riga di comando ha un limite
+            part = f"{self.raw}.part{i // 120}.pcapng"
+            r = subprocess.run([tshark, "-r", self.raw, "-Y", " || ".join(clauses[i:i + 120]), "-w", part],
+                               capture_output=True, text=True, timeout=1800, creationflags=_NO_WINDOW)
+            if r.returncode != 0 or not os.path.isfile(part):
+                raise RuntimeError(f"pulizia della cattura non riuscita: {r.stderr.strip()[-300:]}")
+            self._parts.append(part)
+        if len(self._parts) == 1:
+            os.replace(self._parts[0], self.path)
+        else:
+            r = subprocess.run([mergecap, "-w", self.path] + self._parts, capture_output=True, text=True,
+                               timeout=1800, creationflags=_NO_WINDOW)
+            if r.returncode != 0:
+                raise RuntimeError(f"unione della cattura non riuscita: {r.stderr.strip()[-300:]}")
 
 
 def inspect(path: str) -> dict:
@@ -120,39 +130,3 @@ def inspect(path: str) -> dict:
     if r.stderr.strip():
         out["check_note"] = r.stderr.strip()[-300:]
     return out
-
-
-class PktmonCapture(Capture):
-    engine = "pktmon"
-
-    def __init__(self, folder: str) -> None:
-        self.etl = os.path.join(folder, "capture.etl")
-        self.path = os.path.join(folder, "capture.pcapng")
-        self.info = {"engine": "pktmon", "file": self.path, "interface": "tutte le schede"}
-        subprocess.run(["pktmon", "stop"], capture_output=True, creationflags=_NO_WINDOW)     # una traccia rimasta aperta
-        r = subprocess.run(["pktmon", "start", "--capture", "--pkt-size", "0", "--file-name", self.etl],
-                           capture_output=True, text=True, creationflags=_NO_WINDOW)
-        if r.returncode != 0:
-            raise RuntimeError(f"pktmon non è partito: {(r.stdout + r.stderr).strip()[-300:]}")
-
-    def stop(self) -> list[str]:
-        subprocess.run(["pktmon", "stop"], capture_output=True, creationflags=_NO_WINDOW, timeout=120)
-        out = []
-        if os.path.isfile(self.etl):
-            r = subprocess.run(["pktmon", "etl2pcap", self.etl, "--out", self.path], capture_output=True,
-                               creationflags=_NO_WINDOW, timeout=600)
-            self.info["converted"] = r.returncode == 0
-            out.append(self.etl)
-            if os.path.isfile(self.path):
-                out.append(self.path)
-        return out
-
-
-def start(folder: str) -> Capture:
-    """Avvia la cattura con il motore disponibile; RuntimeError con il motivo se non si puo'."""
-    engine, why = available()
-    if engine == "dumpcap":
-        return DumpcapCapture(folder)
-    if engine == "pktmon":
-        return PktmonCapture(folder)
-    raise RuntimeError(why)

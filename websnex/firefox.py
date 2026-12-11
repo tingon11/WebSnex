@@ -110,7 +110,7 @@ def _pref(name: str, value) -> str:
     return f'user_pref("{name}", {v});\n'
 
 
-def write_profile(profile_dir: str, s: Settings, download_dir: str = "") -> dict:
+def write_profile(profile_dir: str, s: Settings, download_dir: str = "", relay_port: int = 0) -> dict:
     """Profilo isolato: niente telemetria, aggiornamenti, primo avvio, sincronizzazione; proxy da Config.
     Restituisce le preferenze impostate (vanno nel registro di audit)."""
     os.makedirs(profile_dir, exist_ok=True)
@@ -135,6 +135,31 @@ def write_profile(profile_dir: str, s: Settings, download_dir: str = "") -> dict
         "browser.safebrowsing.downloads.remote.enabled": False,
         "extensions.pocket.enabled": False,
         # avvio pulito
+        # niente connessioni di sua iniziativa: anticipate, di servizio, di aggiornamento delle liste
+        "network.prefetch-next": False,
+        "network.dns.disablePrefetch": True,
+        "network.predictor.enabled": False,
+        "network.http.speculative-parallel-limit": 0,
+        "browser.urlbar.speculativeConnect.enabled": False,
+        "browser.places.speculativeConnect.enabled": False,
+        "browser.search.update": False,
+        "browser.search.suggest.enabled": False,
+        "browser.region.update.enabled": False,
+        "browser.region.network.url": "",
+        "extensions.getAddons.cache.enabled": False,
+        "extensions.systemAddon.update.enabled": False,
+        "dom.push.enabled": False,
+        "dom.push.connection.enabled": False,
+        "browser.safebrowsing.malware.enabled": False,     # la pagina va vista com'e', senza avvisi interposti
+        "browser.safebrowsing.phishing.enabled": False,
+        "browser.safebrowsing.blockedURIs.enabled": False,
+        "browser.newtabpage.activity-stream.feeds.section.topstories": False,
+        "browser.newtabpage.activity-stream.showSponsored": False,
+        "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
+        "browser.topsites.contile.enabled": False,
+        "services.settings.server": "data:,#remote-settings-dummy/v1",   # niente sincronizzazione delle liste Mozilla
+        "media.gmp-gmpopenh264.autoupdate": False,
+        "media.gmp-manager.url": "",
         "browser.shell.checkDefaultBrowser": False,
         "browser.startup.homepage_override.mstone": "ignore",
         "startup.homepage_welcome_url": "",
@@ -159,6 +184,22 @@ def write_profile(profile_dir: str, s: Settings, download_dir: str = "") -> dict
         prefs["browser.download.useDownloadDir"] = False
     if s.disable_cache:
         prefs["browser.cache.disk.enable"] = False
+    if relay_port:
+        # copia dei pacchetti attiva: il browser esce SOLO dal relay di WebSnex (che inoltra all'eventuale proxy
+        # scelto in Config); i nomi li risolve il relay, niente UDP diretto (HTTP/3, WebRTC), niente DNS-over-HTTPS
+        prefs.update({
+            "network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": relay_port,
+            "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": True,
+            "network.proxy.no_proxies_on": "", "network.proxy.allow_hijacking_localhost": True,
+            "network.proxy.failover_direct": False, "network.trr.mode": 5, "network.http.http3.enable": False,
+            "media.peerconnection.ice.proxy_only": True, "media.peerconnection.enabled": False,
+            "network.dns.disableIPv6": False,
+        })
+        with open(os.path.join(profile_dir, "user.js"), "w", encoding="utf-8") as f:
+            f.write("// WebSnex: profilo forense isolato (uscita dal relay locale)\n")
+            for k, v in prefs.items():
+                f.write(_pref(k, v))
+        return prefs
     mode = (s.proxy_mode or "").upper()
     host, port_text = s.proxy_host, str(s.proxy_port)
     if mode == "TOR":                      # Tor = SOCKS5 locale con DNS dal proxy (predefinito 127.0.0.1:9050)
@@ -184,6 +225,17 @@ def write_profile(profile_dir: str, s: Settings, download_dir: str = "") -> dict
     return prefs
 
 
+def upstream(s: Settings) -> tuple[str, str, int] | None:
+    """Il proxy scelto in Config come ('HTTP'|'SOCKS5', host, porta); None = uscita diretta."""
+    mode = (s.proxy_mode or "").upper()
+    host, port = s.proxy_host, str(s.proxy_port)
+    if mode == "TOR":
+        mode, host, port = "SOCKS5", host or "127.0.0.1", port if port.isdigit() else "9050"
+    if mode in ("HTTP", "SOCKS5") and host and port.isdigit():
+        return mode, host, int(port)
+    return None
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -199,7 +251,8 @@ def launch(info: FirefoxInfo, profile_dir: str, port: int, s: Settings, headless
     if headless:
         args.append("--headless")
     args.append("about:blank")
-    env = dict(os.environ, MOZ_CRASHREPORTER_DISABLE="1", MOZ_LEGACY_PROFILES="1")
+    # MOZ_REMOTE_SETTINGS_DEVTOOLS: senza, Firefox ignora la preferenza che spegne la sincronizzazione delle liste
+    env = dict(os.environ, MOZ_CRASHREPORTER_DISABLE="1", MOZ_LEGACY_PROFILES="1", MOZ_REMOTE_SETTINGS_DEVTOOLS="1")
     env.pop("SSLKEYLOGFILE", None)
     if tls_keys:                           # Firefox scrive qui le chiavi delle connessioni TLS (formato NSS)
         env["SSLKEYLOGFILE"] = tls_keys

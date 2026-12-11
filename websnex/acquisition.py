@@ -31,7 +31,7 @@ import time
 from datetime import datetime
 from typing import Callable
 
-from . import __version__, capture, firefox, netcheck, ntp, tools
+from . import __version__, capture, firefox, netcheck, ntp, relay, tools
 from .bidi import BiDi, BiDiError
 from .custody import Custody, file_hashes, now
 from .paths import DEFAULT_CASES_DIR, WORK_DIR
@@ -74,6 +74,7 @@ class Acquisition:
         self._dl_lock = threading.Lock()
         self._dl_seen: set[str] = set()
         self.cap: capture.Capture | None = None
+        self.relay: relay.Relay | None = None
         self.tls_keys = ""
         self._service: set[str] = set()        # schede di servizio (rilievo dell'IP): non sono pagine visitate
         self.downloads_dir = ""
@@ -160,17 +161,38 @@ class Acquisition:
             self.profile_dir = os.path.join(WORK_DIR, "profile-" + self.session_id)   # dentro il programma: portable
         self.downloads_dir = os.path.join(self.case_dir, "downloads")
         prefs = firefox.write_profile(self.profile_dir, s, self.downloads_dir if s.hash_downloads else "")
-        if s.pcap:                             # la copia dei pacchetti parte prima del browser: non perde l'inizio
+        relay_port = 0
+        if s.pcap:
+            # copia dei pacchetti del solo browser: relay locale con porte riservate + cattura filtrata su quelle porte
+            net_dir = os.path.join(self.case_dir, "network")
             try:
-                self.cap = capture.start(os.path.join(self.case_dir, "network"))
-                i = self.cap.info
-                self.record("cattura_avviata", f"copia dei pacchetti avviata: {i['engine']} sulla scheda "
-                                               f"{i.get('interface', '?')}", **{k: v for k, v in i.items() if k != "file"})
+                ok, why = capture.available()
+                if not ok:
+                    raise RuntimeError(why)
+                facts = relay.network_facts()
+                self.relay = relay.Relay(os.path.join(net_dir, "relay-log.jsonl"), facts["dns"],
+                                         firefox.upstream(s))
+                self.cap = capture.Capture(net_dir, facts["device"], self.relay.capture_filter, facts["interface"])
+                relay_port = self.relay.port
+                self.record("cattura_avviata",
+                            f"copia dei pacchetti del solo browser avviata: scheda {facts['interface'] or '?'}, "
+                            f"porte riservate {relay.PORT_FIRST}-{relay.PORT_LAST}",
+                            method="relay locale con porte riservate + filtro di cattura", relay_port=relay_port,
+                            local_ip=facts["local_ip"], dns_servers=facts["dns"],
+                            upstream=" ".join(map(str, firefox.upstream(s))) if firefox.upstream(s) else "",
+                            **self.cap.info)
                 if s.tls_keys:
-                    self.tls_keys = os.path.join(self.case_dir, "network", "tls-keys.log")
+                    self.tls_keys = os.path.join(net_dir, "tls-keys.log")
             except Exception as e:  # noqa: BLE001 - senza cattura la sessione prosegue, ma il registro lo dice
+                if self.relay:
+                    self.relay.close()
+                    self.relay = None
+                self.cap = None
                 self.record("cattura_non_avviata", f"copia dei pacchetti NON avviata: {e}", error=str(e))
                 self.log("la sessione prosegue senza copia dei pacchetti", "warn")
+        if relay_port:
+            prefs = firefox.write_profile(self.profile_dir, s, self.downloads_dir if s.hash_downloads else "",
+                                          relay_port=relay_port)
         port = firefox.free_port()
         self.proc = firefox.launch(self.ff, self.profile_dir, port, s, tls_keys=self.tls_keys)
         self.record("browser_avviato", f"{self.ff.label()} avviato (pid {self.proc.pid}), profilo isolato",
@@ -191,8 +213,12 @@ class Acquisition:
                 self.bidi.call("session.subscribe", {"events": ["browsingContext.downloadEnd"]})
             except BiDiError:
                 pass
-            tree = self.bidi.call("browsingContext.getTree", {"maxDepth": 0})
-            self._top = [c["context"] for c in tree.get("contexts", [])]
+            for _ in range(40):                # la prima scheda puo' arrivare un attimo dopo la sessione
+                tree = self.bidi.call("browsingContext.getTree", {"maxDepth": 0})
+                self._top = [c["context"] for c in tree.get("contexts", []) if c.get("context")]
+                if self._top:
+                    break
+                time.sleep(0.25)
         except BiDiError:
             self._kill()
             raise
@@ -277,7 +303,8 @@ class Acquisition:
                 self.log(f"errore di rete: {req.get('url', '')[:120]}  {params.get('errorText', '')}", "warn")
             return
         if method == "browsingContext.contextCreated" and not params.get("parent"):
-            self._top.append(params["context"])
+            if params.get("context") and params["context"] not in self._top:
+                self._top.append(params["context"])
         elif method == "browsingContext.contextDestroyed":
             if params.get("context") in self._top:
                 self._top.remove(params["context"])
@@ -439,17 +466,27 @@ class Acquisition:
         with self._net_lock:
             if self._net:
                 self._net.close()
+        if self.relay:
+            self.relay.close()
         if self.cap:
             try:
-                files = self.cap.stop()
-                info = {k: v for k, v in self.cap.info.items() if k not in ("file", "device")}
-                for path in files:
-                    self._hash_and_record("cattura_pacchetti", path, f"copia dei pacchetti chiusa "
-                                          f"({info.get('packets', '?')} pacchetti)", **info)
-                if not files:
+                path = self.cap.stop(self.relay.flows if self.relay else [])
+                info = {k: v for k, v in self.cap.info.items() if k != "device"}
+                if path:
+                    self._hash_and_record("cattura_pacchetti", path, f"copia dei pacchetti chiusa: "
+                                          f"{info.get('packets', '?')} pacchetti del browser, "
+                                          f"{info.get('foreign_packets_discarded', 0)} estranei scartati", **info)
+                else:
                     self.record("cattura_pacchetti", "copia dei pacchetti: nessun file prodotto", **info)
             except Exception as e:  # noqa: BLE001
                 self.record("cattura_pacchetti", f"chiusura della copia dei pacchetti non riuscita: {e}", error=str(e))
+        if self.relay:
+            log = os.path.join(self.case_dir, "network", "relay-log.jsonl")
+            if os.path.isfile(log):
+                r = self.relay
+                self._hash_and_record("registro_connessioni", log,
+                                      f"registro delle connessioni del browser chiuso ({r.connections} connessioni)",
+                                      connections=r.connections, failed=r.errors, dns_outside_capture=r.dns_fallbacks)
         if self.tls_keys and os.path.isfile(self.tls_keys):
             self._hash_and_record("chiavi_tls", self.tls_keys, "chiavi TLS della sessione")
         if self.downloads_dir and os.path.isdir(self.downloads_dir):      # download sfuggiti all'evento di fine

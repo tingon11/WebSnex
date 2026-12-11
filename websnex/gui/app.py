@@ -374,13 +374,13 @@ class App(ctk.CTk):
         switch(c, "pre_whois", "Intestatario del dominio (whois)")
         switch(c, "pre_trace", "Strada fino al sito (traceroute)")
         c = card("net", "Traffico grezzo", 1, 0, span=2)
-        note(c, "Oltre al registro HTTP del browser, la copia completa dei pacchetti (pcapng) della scheda di "
-                "rete da cui il PC esce: contiene tutto il traffico del PC in quei minuti, non solo quello del "
-                "browser forense, quindi chiudi gli altri programmi. La fa dumpcap, il motore di Wireshark, con "
-                "il driver Npcap (scheda Componenti); dove Npcap manca si usa pktmon di Windows, che chiede "
-                "l'avvio come amministratore. Con le chiavi TLS il traffico cifrato della sessione si può "
-                "rileggere in chiaro con Wireshark.")
-        switch(c, "pcap", "Copia dei pacchetti in pcapng")
+        note(c, "Oltre al registro HTTP, la copia dei pacchetti (pcapng) del solo browser forense: il traffico "
+                "degli altri programmi del PC non entra mai nel file. Il browser esce da un relay locale di "
+                "WebSnex che usa porte riservate, senza aprire né toccare il traffico, e dumpcap (il motore di "
+                "Wireshark, con il driver Npcap: scheda Componenti) registra solo quelle porte, richieste DNS "
+                "comprese. Con le chiavi TLS il traffico cifrato della sessione si può rileggere in chiaro con "
+                "Wireshark.")
+        switch(c, "pcap", "Copia dei pacchetti del browser forense in pcapng")
         switch(c, "tls_keys", "Salva anche le chiavi TLS della sessione")
         self.pcap_label = ctk.CTkLabel(c.body, text="", font=f.mono, text_color=theme.TEXT_SOFT, anchor="w")
         self.pcap_label.grid(row=c._r, column=0, columnspan=3, sticky="ew", pady=(6, 0))
@@ -491,8 +491,8 @@ class App(ctk.CTk):
         c = card("tools", "Npcap · driver di cattura", 1, 1)
         note(c, "L'unico componente che non può stare in una cartella: è un driver, e Windows lo vuole "
                 "installato. WebSnex scarica l'installer da npcap.com, ne controlla la firma digitale e lo avvia "
-                "solo quando lo chiedi tu; poi segui i suoi passi. Su un PC dove non puoi installarlo, avvia "
-                "WebSnex come amministratore: la copia dei pacchetti userà pktmon di Windows.")
+                "solo quando lo chiedi tu; poi segui i suoi passi. Serve soltanto per la copia dei pacchetti: "
+                "tutto il resto di WebSnex funziona anche senza.")
         self.np_label = ctk.CTkLabel(c.body, text="", font=f.mono, text_color=theme.TEXT_SOFT, anchor="w",
                                      justify="left")
         self.np_label.grid(row=c._r, column=0, columnspan=3, sticky="ew")
@@ -683,9 +683,9 @@ class App(ctk.CTk):
                                 else "non installato su questo PC", text_color=theme.OK if npcap else theme.WARN)
         self.np_bar.set(1 if npcap else 0)
         self.btn_np.configure(text="Scarica e reinstalla Npcap…" if npcap else "Scarica e installa Npcap…")
-        engine, why = capture.available()
-        self.pcap_label.configure(text=("pronta: " if engine else "non disponibile: ") + why,
-                                  text_color=theme.OK if engine == "dumpcap" else theme.WARN)
+        ok, why = capture.available()
+        self.pcap_label.configure(text=("pronta: " if ok else "non disponibile: ") + why,
+                                  text_color=theme.OK if ok else theme.WARN)
 
     def _tool_job(self, btn, label, bar, job, ok_text) -> None:
         """Scaricamento di un componente fuori dal thread dell'interfaccia, con avanzamento."""
