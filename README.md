@@ -1,124 +1,152 @@
 # WebSnex
 
-Acquisizione forense di pagine web con un browser Gecko (Firefox ESR) isolato.
-Python + CustomTkinter, tema scuro, finestra senza barra.
+**English** · [Italiano](README.it.md)
+
+Forensic acquisition of web pages with an isolated Gecko browser (Firefox ESR), for Windows.
+Python + CustomTkinter, dark theme, frameless window.
+
+## Download
+
+Download `WebSnex-<version>-win-x64.zip` from the [Releases](https://github.com/tingon11/WebSnex/releases)
+page, check it against its `.sha256` file and extract it anywhere, even on a USB stick. It contains a single
+`WebSnex.exe`: no installation needed. Settings, downloaded components, temporary files and cases are created
+next to the executable.
+
+## Run from source
 
     python -m venv .venv
     .venv\Scripts\pip install -r requirements.txt
     .venv\Scripts\python gui.py
 
-## Lingue
+Build the executable and the zip (needs PyInstaller):
 
-Interfaccia e report PDF in italiano, inglese, tedesco, francese, spagnolo, olandese, polacco, greco e albanese.
-Alla prima apertura WebSnex chiede la lingua e mostra il disclaimer, da leggere fino in fondo e accettare prima
-di usare il programma; la lingua si cambia poi nella scheda Generale. I testi sono in `websnex/i18n_strings.py`
-(chiave = testo italiano), il disclaimer in `websnex/terms.py`.
+    .venv\Scripts\pip install pyinstaller
+    .venv\Scripts\python dev\build.py
 
-## Come funziona
+## Languages
 
-1. **Pannello di configurazione** (finestra principale): caso e operatore, cartella di destinazione,
-   percorso di rete (diretto, proxy HTTP/SOCKS5, Tor), tipi di prova, impronte, ora e firma, browser, componenti.
-2. **Avvia nuova sessione nel browser** (scheda Caso corrente): parte Firefox con un profilo isolato in una finestra a parte, guidato con
-   WebDriver BiDi (integrato in Firefox, senza geckodriver). Accanto si apre la finestra della sessione:
-   istantanee, sorgente della pagina, annotazioni.
-3. **Chiudi e sigilla**: registro di rete chiuso, manifest con l'hash di ogni file, sigillo nel registro di audit.
-4. **Scheda Casi** della finestra principale: elenco dei casi aperti e sigillati. Da qui si apre un nuovo caso,
-   si riprende un caso aperto per aggiungere sessioni, si consulta un caso in sola lettura (sessioni, istantanee,
-   sorgenti, video, registro di audit, report) e lo si chiude.
-5. **Chiudi e sigilla il caso**: verifica della catena del registro e dei manifest di ogni sessione, report PDF
-   finali in `reports/` (uno del caso con tutte le sessioni e uno per sessione), `seal.json` con l'impronta di
-   ogni file del caso, riga "caso sigillato" nel registro di audit con l'impronta di `seal.json`, file di sola
-   lettura. Un caso sigillato non accetta piu' sessioni ne' scritture nel registro; "Verifica il sigillo" rifa'
-   tutti i conti.
-6. **Elimina / archivia / esporta** (scheda Casi): un caso aperto si puo' eliminare (con conferma); un caso
-   sigillato si archivia: verifica del sigillo, zip riletto file per file contro `seal.json`, impronta SHA-256
-   dello zip e scheda `archivio.json` in `cases/_archivio/<caso>/`, poi il caso esce dall'elenco. Dal filtro
-   "Archivio" un caso archiviato si consulta in sola lettura (estratto in `work/consultazione-archivio`) e si
-   esporta (zip + .sha256). Eliminazioni, archiviazioni ed esportazioni sono annotate, a catena di hash, in
+Interface, PDF reports and manual in English, Italian, German, French, Spanish, Dutch, Polish, Greek and
+Albanian. On first start WebSnex asks for the language and shows the disclaimer, which must be read to the end
+and accepted before using the program; the language can then be changed in the General tab. Interface texts are
+in `websnex/i18n_strings.py` (the key is the Italian text), the disclaimer in `websnex/terms.py`.
+
+## How it works
+
+1. **Settings** (main window): case and operator, destination folder, network path (direct, HTTP/SOCKS5 proxy,
+   Tor), evidence types, hashes, time and signature, browser, components.
+2. **Start new session in the browser** (Current case page): Firefox starts with an isolated profile in its own
+   window, driven over WebDriver BiDi (built into Firefox, no geckodriver). Next to it opens the session window:
+   visible-area and full-page screenshots, page source, notes, capture of the video in the page.
+3. **Close and seal the session**: HTTP log closed, manifest with the hash of every file, RFC 3161 timestamp
+   and optional signature, seal recorded in the audit log.
+4. **Cases page**: list of open and sealed cases. From here you create a new case, continue an open case to add
+   sessions, browse a case read-only (sessions, screenshots, sources, videos, audit log, reports) and close it.
+5. **Close and seal the case**: check of the audit chain and of every session manifest, final PDF reports in
+   `reports/` (one for the case with all sessions and one per session), `seal.json` with the hash of every file
+   of the case, a "case sealed" entry in the audit log with the hash of `seal.json`, files set read-only. A sealed
+   case accepts no more sessions or log entries; "Verify the seal" redoes every check.
+6. **Delete / archive / export** (Cases page): an open case can be deleted (after confirmation); a sealed case
+   is archived: seal verified, zip re-read file by file against `seal.json`, SHA-256 of the zip and an
+   `archivio.json` card in `cases/_archivio/<case>/`, then the case leaves the list. With the "Archive" filter an
+   archived case can be browsed read-only (extracted into `work/consultazione-archivio`) and exported (zip +
+   .sha256 + PDF attestation). Deletions, archivings and exports are recorded, hash-chained, in
    `cases/_registro-casi.jsonl`.
-7. **Elimina una sessione** (dalla consultazione del caso, «Elimina questa sessione…», solo casi aperti): la cartella della sessione viene cancellata, ma le
-   righe gia' scritte in `audit.jsonl` restano; in coda si aggiunge l'evento `sessione_eliminata` con operatore,
-   ora, motivo, impronta del manifest e l'elenco dei file eliminati con il loro SHA-256. La catena di hash resta
-   integra; verifica, sigillo, report e consultazione mostrano la sessione come "eliminata".
-8. **Controllo dei registri**: nella pagina Casi «Controlla i registri del caso» ricalcola la catena del registro
-   di audit, i manifest di ogni sessione (con marca temporale e firma) e, se c'e', il sigillo; l'esito compare su
-   fondo verde (tutto integro) o rosso (problemi), con i dettagli a un clic. Nella consultazione, sul registro di
-   audit, «Controlla il registro» ricalcola la sola catena di hash.
-9. **Menu di sinistra**: Casi, Caso corrente e Configurazione (le schede) sono pagine; «Manuale» apre il
-   visualizzatore del manuale (`docs/manual/<lingua>/MANUAL.md`, con indice e ricerca; testo provvisorio finche'
-   il manuale non e' scritto).
+7. **Delete a session** (from the read-only view, open cases only): the session folder is deleted, but the lines
+   already written in `audit.jsonl` stay; a `sessione_eliminata` event is appended with operator, time, reason,
+   manifest hash and the list of deleted files with their SHA-256. The hash chain stays intact; verification,
+   seal, reports and the read-only view show the session as "deleted".
+8. **Log check**: on the Cases page, "Check the case logs" recomputes the audit chain, the manifest of every
+   session (with timestamp and signature) and, if present, the seal; the result is shown on a green (all intact)
+   or red (problems) bar, with the details one click away. In the read-only view, "Check the log" recomputes the
+   hash chain only.
+9. **Left menu**: Cases, Current case and Settings (the tabs) are pages; "Manual" opens the manual viewer
+   (`docs/manual/<language>/MANUAL.md`, in 9 languages with annotated screenshots, table of contents and
+   search).
 
-Nella scheda **Generale** si indicano il logo e le tre righe di intestazione dell'ente dell'operatore: vanno
-sulla copertina dei report e, in piccolo, nella testata di ogni pagina (con il numero di pagina).
+In the **General** tab you set the logo and the three header lines of the operator's organisation: they appear
+on the cover of the reports and, small, in the header of every page (with the page number).
 
-## Cartelle (programma portable: tutto sta qui dentro)
+## Folders (portable program: everything stays here)
 
-    config.json              configurazione (non va nel repository)
-    tools/firefox/           Firefox ESR scaricato dalla scheda Componenti (verificato con SHA-512 di Mozilla)
-    tools/wireshark/         Wireshark estratto dal pacchetto ufficiale (facoltativo: per rileggere le catture)
-    work/                    temporanei: profili usa e getta, download
-    cases/<caso>/            un caso
-        audit.jsonl          registro di audit: ogni operazione, a catena di hash (riprende a ogni sessione)
-        case.json            dati del caso, dell'operatore e dell'ambiente
-        <AAAAMMGG-HHMMSS>/   una sessione: screenshots/, html/, downloads/, network/, manifest.json(.sha256,
-                             .tsr marca temporale, .p7s firma)
-        reports/             report del caso in PDF e HTML: intermedi ("Report PDF del caso") e finali (sigillo)
-        seal.json(.sha256)   sigillo del caso: impronta di ogni file, ultima impronta del registro di audit
-    branding/                logo dell'ente per i report
-    work/consultazione/      copie dei file aperte dalla consultazione con un altro programma
+    config.json              settings (never in the repository)
+    tools/firefox/           Firefox ESR downloaded from the Components tab (checked against Mozilla's SHA-512)
+    tools/wireshark/         Wireshark extracted from the official package (optional: to read the captures)
+    tools/tor/               Tor Expert Bundle (optional: for the Tor exit, checked against the Tor Project's SHA-256)
+    work/                    temporary files: disposable profiles, downloads
+    cases/<case>/            a case
+        audit.jsonl          audit log: every operation, hash-chained (resumed at every session)
+        case.json            case, operator and environment data
+        <YYYYMMDD-HHMMSS>/   a session: screenshots/, html/, downloads/, network/, video/, manifest.json(.sha256,
+                             .tsr timestamp, .p7s signature)
+        reports/             PDF and HTML reports of the case: interim ("Case PDF report") and final (seal)
+        seal.json(.sha256)   case seal: hash of every file, last hash of the audit log
+    branding/                organisation logo for the reports
+    work/consultazione/      copies of files opened from the read-only view with another program
 
-## Codice
+## Code
 
-    websnex/acquisition.py   la sessione di acquisizione
-    websnex/bidi.py          client WebDriver BiDi
-    websnex/custody.py       registro di audit a catena di hash, hash dei file, verifica
-    websnex/cases.py         elenco dei casi, nuovo caso, contenuto delle sessioni, sigillo del caso e sua verifica
-    websnex/firefox.py       ricerca di Firefox, profilo isolato, avvio
-    websnex/netcheck.py      DNS, whois, traceroute del sito
-    websnex/report.py        report del caso; il PDF lo stampa il Firefox portable senza finestra
-    websnex/relay.py         relay locale: il browser esce solo da qui, da porte riservate (DNS compreso)
-    websnex/capture.py       copia dei pacchetti del solo browser: pktmon di Windows sulla scheda di uscita,
-                             ripulito sulle connessioni del relay (richiede la conferma dell'amministratore)
-    websnex/tools.py         componenti di terze parti in tools/
-    websnex/pki.py           marca temporale RFC 3161 e firma CMS del manifest, con le loro verifiche
-    websnex/har.py           archivio HAR 1.2 della sessione, costruito dal registro HTTP e dai contenuti
-    websnex/screenrec.py     filmato della sessione: finestra del browser, Motion-JPEG in AVI scritto in Python
-    websnex/gui/             interfaccia (app.py pannello, session.py finestra della sessione,
-                             cases.py gestore dei casi e consultazione in sola lettura)
-    dev/make_logo.py         rigenera logo e icona (carattere Panchang)
+    websnex/acquisition.py   the acquisition session
+    websnex/bidi.py          WebDriver BiDi client
+    websnex/custody.py       hash-chained audit log, file hashes, verification
+    websnex/cases.py         case list, new case, session contents, case seal and its verification
+    websnex/firefox.py       Firefox lookup, isolated profile, start
+    websnex/netcheck.py      DNS, whois, traceroute of the site
+    websnex/report.py        case reports; the PDF is printed by the portable Firefox without a window
+    websnex/relay.py         local relay: the browser goes out only through here, from reserved ports (DNS included)
+    websnex/capture.py       packet copy of the browser only: Windows pktmon on the exit adapter, filtered on the
+                             relay connections (requires administrator confirmation)
+    websnex/tools.py         third-party components in tools/
+    websnex/tor.py           Tor Expert Bundle: download, check, start and stop
+    websnex/pki.py           RFC 3161 timestamp and CMS signature of the manifest, with their verification
+    websnex/har.py           HAR 1.2 archive of the session, built from the HTTP log and the response bodies
+    websnex/screenrec.py     session video: browser window, Motion-JPEG in an AVI written in Python
+    websnex/gui/             interface (app.py main window, session.py session window,
+                             cases.py case manager and read-only view, manual.py manual viewer)
+    dev/make_logo.py         regenerates logo and icon (Panchang font)
+    dev/manual/              manual texts, screenshots and annotations
+    dev/build.py             single-file Windows x64 executable and zip with SHA-256
 
-## Marca temporale e firma del manifest (scheda "Tempo e firma")
+## Timestamp and manifest signature ("Time and signature" tab)
 
-Alla chiusura di ogni sessione, dopo `manifest.json`:
+When each session closes, after `manifest.json`:
 
-- **Marca temporale RFC 3161**: l'impronta SHA-256 del manifest va al servizio TSA indicato (predefinito
-  `https://freetsa.org/tsr`); la risposta è salvata in `manifest.json.tsr`, verificata subito (impronta, nonce,
-  firma della TSA, uso "timeStamping" del certificato) e annotata nel registro di audit (`marca_temporale`).
-  La richiesta parte dal PC, non dal proxy del browser, e contiene solo l'impronta.
-- **Firma CMS/PKCS#7 staccata**: `manifest.json.p7s`, con il certificato `.p12`/`.pfx` dell'operatore. La password
-  si chiede all'apertura della sessione (il certificato viene controllato subito) e non viene salvata; la chiave
-  resta in memoria solo fino alla firma. Firma verificata e annotata nel registro (`firma_manifest`).
+- **RFC 3161 timestamp**: the SHA-256 of the manifest goes to the chosen TSA (default `https://freetsa.org/tsr`,
+  with Sectigo and DigiCert as fallbacks); the response is saved as `manifest.json.tsr`, verified at once (hash,
+  nonce, TSA signature, "timeStamping" usage of the certificate) and recorded in the audit log
+  (`marca_temporale`). The request leaves from the PC, not through the browser's proxy, and contains only the hash.
+- **Detached CMS/PKCS#7 signature**: `manifest.json.p7s`, with the operator's `.p12`/`.pfx` certificate. The
+  password is asked when the session opens (the certificate is checked at once) and is never saved; the key stays
+  in memory only until signing. The signature is verified and recorded in the log (`firma_manifest`).
 
-Entrambe compaiono nei report (riepilogo, sezione della sessione con verifica alla data del report) e vengono
-ricontrollate alla chiusura del caso e da "Verifica il sigillo". Si verificano anche senza WebSnex:
+Both appear in the reports (summary, session section with verification at the report date) and are checked again
+when the case is sealed and by "Verify the seal". They can also be verified without WebSnex:
 
-    openssl ts -verify -data manifest.json -in manifest.json.tsr -CAfile radice-tsa.pem
-    openssl cms -verify -binary -inform DER -in manifest.json.p7s -content manifest.json -CAfile radice.pem -purpose any
+    openssl ts -verify -data manifest.json -in manifest.json.tsr -CAfile tsa-root.pem
+    openssl cms -verify -binary -inform DER -in manifest.json.p7s -content manifest.json -CAfile root.pem -purpose any
 
-Librerie: `cryptography` (Apache-2.0 / BSD-3-Clause) e `asn1crypto` (MIT).
+Libraries: `cryptography` (Apache-2.0 / BSD-3-Clause) and `asn1crypto` (MIT).
 
-## Archivio HAR e filmato della sessione (scheda "Prove")
+## HAR archive and session video ("Evidence" tab)
 
-- **Archivio HAR 1.2** (`network/session.har`): costruito alla chiusura da `network/http-log.jsonl` (eventi
-  WebDriver BiDi: richieste, risposte, intestazioni, cookie, orari) e da `network/http-bodies.jsonl`, i contenuti
-  delle risposte che Firefox conserva durante la sessione (`network.addDataCollector`, fino a 10 MB ciascuno,
-  audio e video esclusi). Le due fonti e il HAR hanno ognuno la sua impronta nel registro (`registro_contenuti`,
-  `har`) e finiscono nel manifest. Il HAR si apre negli strumenti per sviluppatori di Firefox o Chrome.
-- **Filmato della sessione** (`video/filmato-sessione-01.avi`, ...): la finestra del browser forense ripresa per
-  tutta la sessione ai fotogrammi/s indicati (1-30). Windows rende solo quella finestra (PrintWindow), anche se
-  coperta; se la scheda video restituisce immagini nere si passa alla copia dello schermo e il registro lo
-  annota. Codifica Motion-JPEG con Pillow in un AVI scritto da WebSnex: niente ffmpeg né codificatori GPL o
-  brevettati. I fotogrammi uguali al precedente non occupano spazio. Una striscia sotto l'immagine riporta caso,
-  sessione, ora e titolo della finestra; `video/filmato-sessione-fotogrammi.csv` dà l'ora UTC di ogni immagine
-  nuova. Ogni file ha la sua impronta (`filmato_sessione`, `filmato_fotogrammi`); il report mostra sei fotogrammi
-  campione. Si apre con VLC, MPC-HC o il Lettore multimediale di Windows.
+- **HAR 1.2 archive** (`network/session.har`): built at closing from `network/http-log.jsonl` (WebDriver BiDi
+  events: requests, responses, headers, cookies, timings) and from `network/http-bodies.jsonl`, the response bodies
+  Firefox keeps during the session (`network.addDataCollector`, up to 10 MB each, audio and video excluded). The two
+  sources and the HAR each have their hash in the log (`registro_contenuti`, `har`) and go into the manifest. The
+  HAR opens in the developer tools of Firefox or Chrome.
+- **Session video** (`video/filmato-sessione-01.avi`, ...): the forensic browser window recorded for the whole
+  session at the chosen frame rate (1-30). Windows renders only that window (PrintWindow), even when covered; if the
+  graphics card returns black frames WebSnex switches to a screen copy and the log records it. Motion-JPEG encoding
+  with Pillow in an AVI written by WebSnex: no ffmpeg, no GPL or patented encoders. Frames identical to the previous
+  one take no space. A strip under the picture shows case, session, time and window title;
+  `video/filmato-sessione-fotogrammi.csv` gives the UTC time of every new frame. Every file has its hash
+  (`filmato_sessione`, `filmato_fotogrammi`); the report shows six sample frames. It plays in VLC, MPC-HC or
+  Windows Media Player.
+
+## Network path ("Network path" tab)
+
+The forensic browser goes out directly, through an HTTP or SOCKS5 proxy, or through Tor (the Tor service already
+running on the PC, or the Tor Expert Bundle from the Components tab, started on a private port and checked with
+check.torproject.org). DNS: system, Google, Cloudflare, Quad9 or custom servers (DNS-over-HTTPS for the browser).
+Before browsing WebSnex records the public exit IP, DNS, whois and traceroute of the start site; onion services
+skip DNS, whois and traceroute. The optional packet copy (pcapng, Windows pktmon, no Npcap) contains only the
+forensic browser's traffic and needs administrator rights.
