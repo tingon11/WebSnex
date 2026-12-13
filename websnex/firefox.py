@@ -110,7 +110,8 @@ def _pref(name: str, value) -> str:
     return f'user_pref("{name}", {v});\n'
 
 
-def write_profile(profile_dir: str, s: Settings, download_dir: str = "", relay_port: int = 0) -> dict:
+def write_profile(profile_dir: str, s: Settings, download_dir: str = "", relay_port: int = 0, doh: str = "",
+                  doh_bootstrap: str = "") -> dict:
     """Profilo isolato: niente telemetria, aggiornamenti, primo avvio, sincronizzazione; proxy da Config.
     Restituisce le preferenze impostate (vanno nel registro di audit)."""
     os.makedirs(profile_dir, exist_ok=True)
@@ -218,6 +219,9 @@ def write_profile(profile_dir: str, s: Settings, download_dir: str = "", relay_p
         prefs["network.proxy.allow_hijacking_localhost"] = False
     else:
         prefs["network.proxy.type"] = 0
+        if doh:                            # uscita diretta con un DNS scelto in Config: DNS-over-HTTPS del fornitore
+            prefs.update({"network.trr.mode": 3, "network.trr.uri": doh, "network.trr.custom_uri": doh,
+                          "network.trr.bootstrapAddr": doh_bootstrap, "network.trr.confirmationNS": "skip"})
     with open(os.path.join(profile_dir, "user.js"), "w", encoding="utf-8") as f:
         f.write("// WebSnex: profilo forense isolato\n")
         for k, v in prefs.items():

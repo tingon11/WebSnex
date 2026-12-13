@@ -10,6 +10,7 @@ from typing import Callable
 import customtkinter as ctk
 
 from . import frameless, theme
+from ..i18n import tr
 
 # glifi di Segoe Fluent Icons / MDL2
 GLYPH_REFRESH = ""
@@ -110,7 +111,7 @@ class Table(ctk.CTkFrame):
         self.tree = ttk.Treeview(self, columns=[c[0] for c in columns], show="headings",
                                  selectmode="browse")
         for key, title, width, _stretch, anchor in columns:
-            self.tree.heading(key, text=title.upper(), anchor=anchor)
+            self.tree.heading(key, text=tr(title).upper(), anchor=anchor)
             self.tree.column(key, width=int(width * scale), minwidth=self._min_width, anchor=anchor,
                              stretch=False)
         self.tree.grid(row=0, column=0, sticky="nsew", padx=(1, 0), pady=1)
@@ -198,7 +199,8 @@ class TabBar(ctk.CTkFrame):
 
 
 def confirm(root, title: str, text: str, ok_text: str, on_ok: Callable[[], None], fonts: theme.Fonts,
-            cancel_text: str = "Annulla", danger: bool = True) -> ctk.CTkToplevel:
+            cancel_text: str = "Annulla", danger: bool = True,
+            on_cancel: Callable[[], None] | None = None) -> ctk.CTkToplevel:
     """Finestra di conferma nel tema del programma (modale). `on_ok` viene chiamata solo con OK."""
     win = ctk.CTkToplevel(root)
     win.title(title)
@@ -224,10 +226,15 @@ def confirm(root, title: str, text: str, ok_text: str, on_ok: Callable[[], None]
         close()
         on_ok()
 
+    def cancel() -> None:
+        close()
+        if on_cancel:
+            on_cancel()
+
     button(row, ok_text, ok, danger=danger, primary=not danger).pack(side="right")
-    button(row, cancel_text, close).pack(side="right", padx=(0, 8))
-    win.protocol("WM_DELETE_WINDOW", close)
-    win.bind("<Escape>", lambda _e: close())
+    button(row, tr(cancel_text), cancel).pack(side="right", padx=(0, 8))
+    win.protocol("WM_DELETE_WINDOW", cancel)
+    win.bind("<Escape>", lambda _e: cancel())
     win.update_idletasks()
     w, h = win.winfo_reqwidth(), win.winfo_reqheight()
     x = root.winfo_rootx() + (root.winfo_width() - w) // 2
@@ -235,6 +242,79 @@ def confirm(root, title: str, text: str, ok_text: str, on_ok: Callable[[], None]
     win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
     frameless.style_titlebar(win, theme.BG, theme.TEXT_SOFT, theme.BORDER)
     win.after(50, lambda: (win.lift(), win.focus_force(), win.grab_set()) if win.winfo_exists() else None)
+    return win
+
+
+def ask_password(root, title: str, text: str, on_ok: Callable[[str], None], fonts: theme.Fonts,
+                 ok_text: str = "Apri", on_cancel: Callable[[], None] | None = None,
+                 skip_text: str = "", on_skip: Callable[[], None] | None = None,
+                 error: str = "") -> ctk.CTkToplevel:
+    """Richiesta di una password (modale, caratteri nascosti). La password va solo a `on_ok`, non viene salvata."""
+    win = ctk.CTkToplevel(root)
+    win.title(title)
+    win.resizable(False, False)
+    win.transient(root)
+    box = ctk.CTkFrame(win, fg_color=theme.PANEL, border_width=1, border_color=theme.BORDER, corner_radius=4)
+    box.pack(fill="both", expand=True, padx=10, pady=10)
+    ctk.CTkLabel(box, text=title.upper(), font=fonts.title, text_color=theme.TEXT_DIM,
+                 anchor="w").pack(fill="x", padx=18, pady=(16, 6))
+    ctk.CTkLabel(box, text=text, font=fonts.body, text_color=theme.TEXT, justify="left", anchor="w",
+                 wraplength=380).pack(fill="x", padx=18, pady=(0, 10))
+    if error:
+        ctk.CTkLabel(box, text=error, font=fonts.body, text_color=theme.ERR, justify="left", anchor="w",
+                     wraplength=380).pack(fill="x", padx=18, pady=(0, 8))
+    entry = ctk.CTkEntry(box, height=30, font=fonts.mono, show="•", width=380)
+    entry.pack(fill="x", padx=18, pady=(0, 16))
+    row = ctk.CTkFrame(box, fg_color="transparent")
+    row.pack(fill="x", padx=18, pady=(0, 16))
+    done = {"v": False}
+
+    def close() -> None:
+        try:
+            win.grab_release()
+        except tk.TclError:
+            pass
+        win.destroy()
+
+    def cancel() -> None:
+        if not done["v"]:
+            done["v"] = True
+            close()
+            if on_cancel:
+                on_cancel()
+
+    def ok() -> None:
+        if done["v"]:
+            return
+        done["v"] = True
+        pw = entry.get()
+        entry.delete(0, "end")
+        close()
+        on_ok(pw)
+
+    def skip() -> None:
+        if done["v"]:
+            return
+        done["v"] = True
+        entry.delete(0, "end")
+        close()
+        on_skip()
+
+    button(row, ok_text, ok, primary=True).pack(side="right")
+    button(row, tr("Annulla"), cancel).pack(side="right", padx=(0, 8))
+    if on_skip:
+        button(row, skip_text or tr("Prosegui senza firma"), skip, danger=True).pack(side="left")
+    win.protocol("WM_DELETE_WINDOW", cancel)
+    win.bind("<Escape>", lambda _e: cancel())
+    entry.bind("<Return>", lambda _e: ok())
+    win.update_idletasks()
+    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+    x = root.winfo_rootx() + (root.winfo_width() - w) // 2
+    y = root.winfo_rooty() + (root.winfo_height() - h) // 3
+    win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+    frameless.style_titlebar(win, theme.BG, theme.TEXT_SOFT, theme.BORDER)
+    win.after(50, lambda: (win.lift(), win.focus_force(), win.grab_set(), entry.focus_set())
+              if win.winfo_exists() else None)
     return win
 
 

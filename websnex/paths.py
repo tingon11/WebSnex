@@ -42,3 +42,4 @@ CONFIG_FILE = os.path.join(HOME_DIR, "config.json")
 DEFAULT_CASES_DIR = os.path.join(HOME_DIR, "cases")
 TOOLS_DIR = os.path.join(HOME_DIR, "tools")            # componenti di terze parti scaricati dal pannello
 WORK_DIR = os.path.join(HOME_DIR, "work")              # file temporanei (profili usa e getta, download)
+BRANDING_DIR = os.path.join(HOME_DIR, "branding")      # logo dell'ente per i report

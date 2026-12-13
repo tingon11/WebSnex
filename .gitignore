@@ -3,6 +3,7 @@ config.json
 cases/
 tools/
 work/
+branding/
 *.pem
 *.key
 *.p12

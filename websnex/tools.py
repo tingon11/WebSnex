@@ -24,6 +24,7 @@ from typing import Callable
 
 from . import __version__
 from .paths import TOOLS_DIR, WORK_DIR
+from .i18n import tr
 
 UA = {"User-Agent": f"WebSnex/{__version__}"}
 VERSIONS_URL = "https://product-details.mozilla.org/1.0/firefox_versions.json"
@@ -72,9 +73,9 @@ def latest_esr() -> str:
 def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "it") -> dict:
     """Scarica, verifica ed estrae Firefox ESR in tools/firefox. progress(fase, fatti, totale)."""
     if sys.platform != "win32":
-        raise RuntimeError("Lo scaricamento automatico è disponibile su Windows: su questo sistema indica "
-                           "il percorso di Firefox ESR nella scheda Browser.")
-    progress("cerco l'ultima versione ESR", 0, 0)
+        raise RuntimeError(tr("Lo scaricamento automatico è disponibile su Windows: su questo sistema indica "
+                           "il percorso di Firefox ESR nella scheda Browser."))
+    progress(tr("cerco l'ultima versione ESR"), 0, 0)
     version = latest_esr()
     name = f"Firefox Setup {version}.exe"
     rel = f"win64/{lang}/{name}"
@@ -82,7 +83,7 @@ def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "
     sums = _get(f"{RELEASES}/{version}/SHA512SUMS").decode("utf-8", "replace")
     expected = next((line.split()[0] for line in sums.splitlines() if line.strip().endswith(rel)), "")
     if not expected:
-        raise RuntimeError(f"Mozilla non pubblica l'impronta di {rel}: scaricamento annullato.")
+        raise RuntimeError(tr("Mozilla non pubblica l'impronta di {rel}: scaricamento annullato.", rel=rel))
 
     os.makedirs(WORK_DIR, exist_ok=True)
     installer = os.path.join(WORK_DIR, "firefox-esr-setup.exe")
@@ -95,19 +96,19 @@ def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "
             f.write(chunk)
             digest.update(chunk)
             done += len(chunk)
-            progress(f"scarico Firefox {version}", done, total)
+            progress(tr("scarico Firefox {version}", version=version), done, total)
     if digest.hexdigest() != expected:
         os.remove(installer)
-        raise RuntimeError("L'impronta SHA-512 del file scaricato non coincide con quella pubblicata da Mozilla: "
-                           "file eliminato.")
+        raise RuntimeError(tr("L'impronta SHA-512 del file scaricato non coincide con quella pubblicata da Mozilla: "
+                           "file eliminato."))
 
-    progress("estraggo i file", 0, 0)
+    progress(tr("estraggo i file"), 0, 0)
     staging = os.path.join(WORK_DIR, "firefox-extract")
     shutil.rmtree(staging, ignore_errors=True)
     subprocess.run([installer, f"/ExtractDir={staging}"], check=True, timeout=600)
     core = os.path.join(staging, "core")
     if not os.path.isfile(os.path.join(core, "firefox.exe")):
-        raise RuntimeError("L'installer non ha estratto firefox.exe.")
+        raise RuntimeError(tr("L'installer non ha estratto firefox.exe."))
     shutil.rmtree(FIREFOX_DIR, ignore_errors=True)
     os.makedirs(TOOLS_DIR, exist_ok=True)
     shutil.move(core, FIREFOX_DIR)
@@ -123,7 +124,7 @@ def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "
             "license": "MPL 2.0 · Mozilla Foundation"}
     with open(os.path.join(FIREFOX_DIR, CARD), "w", encoding="utf-8") as f:
         json.dump(card, f, indent=1, ensure_ascii=False)
-    progress(f"Firefox {version} pronto", 1, 1)
+    progress(tr("Firefox {version} pronto", version=version), 1, 1)
     return card
 
 
@@ -131,15 +132,12 @@ def remove_firefox() -> None:
     shutil.rmtree(FIREFOX_DIR, ignore_errors=True)
 
 
-# ====================================================================== cattura dei pacchetti
-# dumpcap e' il motore di cattura di Wireshark: arriva con il pacchetto di Wireshark, estratto in tools/wireshark.
-# Npcap e' il driver di cattura: e' l'unico componente che Windows obbliga a installare (un driver non
-# puo' stare in una cartella), quindi il pannello lo scarica e ne avvia l'installazione solo su richiesta.
+# ====================================================================== Wireshark (facoltativo)
+# La copia dei pacchetti la fa pktmon di Windows (capture.py): Wireshark non serve per catturare. Si puo'
+# scaricare qui, estratto in tools/wireshark, per rileggere le catture (e le chiavi TLS) dentro WebSnex.
 WIRESHARK_DL = "https://www.wireshark.org/download"
 WIRESHARK_DIR = os.path.join(TOOLS_DIR, "wireshark")
-DUMPCAP_EXE = os.path.join(WIRESHARK_DIR, "dumpcap.exe")
-NPCAP_DIST = "https://npcap.com/dist/"
-NPCAP_SIGNERS = ("Nmap Software LLC", "Insecure.Com LLC")      # chi firma Npcap (oggi e in passato)
+WIRESHARK_EXE = os.path.join(WIRESHARK_DIR, "Wireshark.exe")
 _NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 
@@ -163,8 +161,8 @@ def _versions(names) -> list[str]:
     return sorted(names, key=lambda n: [int(x) for x in re.findall(r"\d+", n)])
 
 
-def installed_dumpcap() -> dict | None:
-    if not os.path.isfile(DUMPCAP_EXE):
+def installed_wireshark() -> dict | None:
+    if not os.path.isfile(WIRESHARK_EXE):
         return None
     try:
         with open(os.path.join(WIRESHARK_DIR, CARD), encoding="utf-8") as f:
@@ -176,48 +174,48 @@ def installed_dumpcap() -> dict | None:
 def install_wireshark(progress: Callable[[str, int, int], None]) -> dict:
     """Scarica il pacchetto MSI ufficiale di Wireshark (ultima versione stabile), lo verifica con lo
     SHA-256 pubblicato da Wireshark e lo ESTRAE in tools/wireshark (msiexec /a: estrazione amministrativa,
-    nessuna installazione, nessuna chiave di registro). Serve per dumpcap."""
+    nessuna installazione, nessuna chiave di registro). Facoltativo: serve per rileggere le catture."""
     import re
 
     if sys.platform != "win32":
-        raise RuntimeError("Lo scaricamento automatico è disponibile su Windows.")
-    progress("cerco l'ultima versione di Wireshark", 0, 0)
+        raise RuntimeError(tr("Lo scaricamento automatico è disponibile su Windows."))
+    progress(tr("cerco l'ultima versione di Wireshark"), 0, 0)
     listing = _get(f"{WIRESHARK_DL}/win64/").decode("utf-8", "replace")
     stable = _versions(set(re.findall(r'href="(Wireshark-\d+\.\d+\.\d+-x64\.msi)"', listing)))
     if not stable:
-        raise RuntimeError("Nessun pacchetto di Wireshark trovato su wireshark.org.")
+        raise RuntimeError(tr("Nessun pacchetto di Wireshark trovato su wireshark.org."))
     name = stable[-1]
     version = re.search(r"-(\d+\.\d+\.\d+)-x64", name).group(1)
     sums = _get(f"{WIRESHARK_DL}/SIGNATURES-{version}.txt").decode("utf-8", "replace")
     m = re.search(r"SHA256\(" + re.escape(name) + r"\)=([0-9a-f]{64})", sums)
     if not m:
-        raise RuntimeError(f"Wireshark non pubblica l'impronta di {name}: scaricamento annullato.")
+        raise RuntimeError(tr("Wireshark non pubblica l'impronta di {name}: scaricamento annullato.", name=name))
     url = f"{WIRESHARK_DL}/win64/{name}"
     package = os.path.join(WORK_DIR, "wireshark.msi")
-    got = _download(url, package, f"scarico Wireshark {version}", progress, "sha256")
+    got = _download(url, package, tr("scarico Wireshark {version}", version=version), progress, "sha256")
     if got != m.group(1):
         os.remove(package)
-        raise RuntimeError("L'impronta SHA-256 del file scaricato non coincide con quella pubblicata da "
-                           "Wireshark: file eliminato.")
-    progress("estraggo i file", 0, 0)
+        raise RuntimeError(tr("L'impronta SHA-256 del file scaricato non coincide con quella pubblicata da "
+                           "Wireshark: file eliminato."))
+    progress(tr("estraggo i file"), 0, 0)
     staging = os.path.join(WORK_DIR, "wireshark-extract")
     shutil.rmtree(staging, ignore_errors=True)
     r = subprocess.run(["msiexec", "/a", package, "/qn", f"TARGETDIR={staging}"], timeout=900, **_NO_WINDOW)
-    root = next((d for d, _s, names in os.walk(staging) if "dumpcap.exe" in names), "")
+    root = next((d for d, _s, names in os.walk(staging) if "Wireshark.exe" in names), "")
     if r.returncode != 0 or not root:
-        raise RuntimeError(f"Estrazione del pacchetto non riuscita (msiexec {r.returncode}).")
+        raise RuntimeError(tr("Estrazione del pacchetto non riuscita (msiexec {returncode}).", returncode=r.returncode))
     shutil.rmtree(WIRESHARK_DIR, ignore_errors=True)
     os.makedirs(TOOLS_DIR, exist_ok=True)
     shutil.move(root, WIRESHARK_DIR)
     shutil.rmtree(staging, ignore_errors=True)
     os.remove(package)
-    card = {"name": "Wireshark (dumpcap)", "version": version, "source": url,
+    card = {"name": "Wireshark", "version": version, "source": url,
             "installer_sha256": m.group(1), "verified_against": f"{WIRESHARK_DL}/SIGNATURES-{version}.txt",
             "downloaded_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "license": "GPL-2.0-or-later · Wireshark Foundation"}
     with open(os.path.join(WIRESHARK_DIR, CARD), "w", encoding="utf-8") as f:
         json.dump(card, f, indent=1, ensure_ascii=False)
-    progress(f"Wireshark {version} pronto", 1, 1)
+    progress(tr("Wireshark {version} pronto", version=version), 1, 1)
     return card
 
 
@@ -225,66 +223,27 @@ def remove_wireshark() -> None:
     shutil.rmtree(WIRESHARK_DIR, ignore_errors=True)
 
 
-def npcap_installed() -> str:
-    """Versione di Npcap installata nel sistema ('' se manca)."""
-    if sys.platform != "win32":
-        return ""
-    dll = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "Npcap", "Packet.dll")
-    if not os.path.isfile(dll):
-        return ""
-    try:
-        import winreg
-
-        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                                    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NpcapInst",
-                                    0, winreg.KEY_READ | view) as k:
-                    return str(winreg.QueryValueEx(k, "DisplayVersion")[0])
-            except OSError:
-                continue
-    except ImportError:
-        pass
-    return "installato"
+def find_wireshark() -> str:
+    """Wireshark da usare per l'analisi: quello in tools/wireshark, altrimenti quello installato sul PC ('' se manca)."""
+    if os.path.isfile(WIRESHARK_EXE):
+        return WIRESHARK_EXE
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")):
+        exe = os.path.join(base, "Wireshark", "Wireshark.exe") if base else ""
+        if exe and os.path.isfile(exe):
+            return exe
+    return shutil.which("wireshark") or shutil.which("Wireshark") or ""
 
 
-def signer_of(path: str) -> tuple[bool, str]:
-    """(firma Authenticode valida, nome del firmatario) secondo Windows."""
-    script = ("$s = Get-AuthenticodeSignature -LiteralPath $env:WEBSNEX_FILE; "
-              "$s.Status.ToString() + '|' + $s.SignerCertificate.Subject")
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
-                       text=True, timeout=60, env=dict(os.environ, WEBSNEX_FILE=path), **_NO_WINDOW)
-    status, _, subject = r.stdout.strip().partition("|")
-    return status == "Valid", subject
-
-
-def download_npcap(progress: Callable[[str, int, int], None]) -> dict:
-    """Scarica l'installer di Npcap in tools/npcap e ne controlla la firma digitale. Non lo esegue."""
-    import re
-
-    progress("cerco l'ultima versione di Npcap", 0, 0)
-    listing = _get(NPCAP_DIST).decode("utf-8", "replace")
-    names = _versions(set(re.findall(r'href="(npcap-\d+\.\d+\.exe)"', listing)))
-    if not names:
-        raise RuntimeError("Nessun installer di Npcap trovato su npcap.com.")
-    name = names[-1]
-    folder = os.path.join(TOOLS_DIR, "npcap")
-    path = os.path.join(folder, name)
-    sha = _download(NPCAP_DIST + name, path, f"scarico {name}", progress, "sha256")
-    valid, subject = signer_of(path)
-    if not valid or not any(f"O={s}".lower() in subject.lower() for s in NPCAP_SIGNERS):
-        os.remove(path)
-        raise RuntimeError(f"La firma digitale di {name} non è valida o non è di {NPCAP_SIGNERS[0]}: file eliminato.")
-    card = {"name": "Npcap (installer)", "version": name[6:-4], "file": path, "source": NPCAP_DIST + name,
-            "installer_sha256": sha, "signed_by": subject,
-            "downloaded_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "license": "Npcap License (uso gratuito, non ridistribuibile) · Nmap Software LLC"}
-    with open(os.path.join(folder, CARD), "w", encoding="utf-8") as f:
-        json.dump(card, f, indent=1, ensure_ascii=False)
-    progress(f"{name} scaricato e verificato", 1, 1)
-    return card
-
-
-def run_npcap_installer(path: str) -> None:
-    """Avvia l'installer di Npcap: Windows chiede la conferma dell'amministratore, poi l'utente segue i passi."""
-    os.startfile(path)  # noqa: S606
+def open_in_wireshark(capture: str, keylog: str = "") -> str:
+    """Apre una cattura in Wireshark; con il file delle chiavi TLS il traffico cifrato si legge in chiaro.
+    Ritorna il percorso di Wireshark usato. RuntimeError se Wireshark non c'e'."""
+    exe = find_wireshark()
+    if not exe:
+        raise RuntimeError(tr("Wireshark non trovato: scaricalo dalla scheda Componenti o installalo sul PC"))
+    # i pacchetti persi in aria e ritrasmessi arrivano fuori ordine: senza riordinarli Wireshark non ricompone
+    # il ClientHello (spesso in due segmenti) e non puo' abbinare le chiavi TLS
+    args = [exe, "-r", capture, "-o", "tcp.reassemble_out_of_order:TRUE"]
+    if keylog and os.path.isfile(keylog):
+        args += ["-o", f"tls.keylog_file:{keylog}"]
+    subprocess.Popen(args, close_fds=True)  # noqa: S603
+    return exe

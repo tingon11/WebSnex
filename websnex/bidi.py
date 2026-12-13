@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from websockets.sync.client import connect
+from .i18n import tr
 
 
 class BiDiError(Exception):
@@ -37,7 +38,7 @@ class BiDi:
         """Attende che Firefox apra la porta BiDi e si collega."""
         threading.Thread(target=self._run, args=(timeout,), daemon=True, name="bidi").start()
         if not self._ready.wait(timeout + 5) or self._error:
-            raise BiDiError(f"Firefox non risponde su {self.url}: {self._error or 'tempo scaduto'}")
+            raise BiDiError(tr("Firefox non risponde su {url}: {x}", url=self.url, x=self._error or 'tempo scaduto'))
 
     def _run(self, timeout: float) -> None:
         deadline = time.monotonic() + timeout
@@ -90,7 +91,7 @@ class BiDi:
         if not slot[0].wait(timeout):
             with self._lock:
                 self._pending.pop(cid, None)
-            raise BiDiError(f"{method}: nessuna risposta entro {timeout:.0f} s")
+            raise BiDiError(tr("{method}: nessuna risposta entro {timeout:.0f} s", method=method, timeout=timeout))
         msg = slot[1]
         if msg.get("type") == "error":
             raise BiDiError(f"{method}: {msg.get('error')} {msg.get('message', '')}".strip())

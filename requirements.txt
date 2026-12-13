@@ -7,3 +7,10 @@ pillow>=10
 
 # Controllo del browser forense (WebDriver BiDi verso Firefox, senza geckodriver)
 websockets>=13
+
+# Report PDF: testata con logo dell'ente e numero di pagina su ogni pagina
+pypdf>=4
+
+# Marca temporale RFC 3161 e firma CMS del manifest (licenze permissive)
+cryptography>=42   # Apache-2.0 / BSD-3-Clause
+asn1crypto>=1.5    # MIT

@@ -6,9 +6,9 @@ non sa catturare "per programma", quindi si rende riconoscibile il traffico: il 
 per uscire soltanto attraverso questo relay (SOCKS5 su 127.0.0.1, nomi risolti dal relay), e il relay
 apre ogni connessione verso Internet da una porta locale presa da un intervallo riservato
 (PORT_FIRST-PORT_LAST) e annota porta locale, indirizzo e porta di destinazione di ognuna.
-La cattura registra solo quell'intervallo di porte e alla chiusura viene ripulita: restano soltanto i
-pacchetti delle connessioni annotate dal relay (un altro programma puo' capitare per caso su una porta
-dell'intervallo: i suoi pacchetti vengono scartati e contati).
+La cattura (pktmon, sulla sola scheda di uscita) alla chiusura viene ripulita: restano soltanto i
+pacchetti delle connessioni annotate dal relay (i pacchetti degli altri programmi, anche quelli capitati
+per caso su una porta dell'intervallo, vengono scartati e contati).
 
 Il relay non apre ne' modifica nulla: inoltra i byte cosi' come sono. Il TLS resta tra browser e sito
 (nessun certificato aggiunto, nessuna intercettazione). Anche le richieste DNS partono dal relay,
@@ -30,25 +30,28 @@ import threading
 import time
 
 from .custody import now
+from .i18n import tr
 
 PORT_FIRST, PORT_LAST = 21000, 24999        # fuori dall'intervallo dinamico di Windows (49152-65535)
 _NO_WINDOW = 0x08000000
 
 
 def network_facts() -> dict:
-    """Scheda da cui il PC esce in Internet (anche una VPN): dispositivo Npcap, nome, IP locale, server DNS."""
+    """Scheda da cui il PC esce in Internet (anche una VPN): nome, descrizione e MAC (per trovarla fra i
+    componenti di pktmon), IP locale, server DNS."""
     script = ("$f = Find-NetRoute -RemoteIPAddress 1.1.1.1; $ip = $f[0].IPAddress; $i = $f[1].InterfaceIndex; "
               "$a = Get-NetAdapter -InterfaceIndex $i; "
               "$d = (Get-DnsClientServerAddress -InterfaceIndex $i -AddressFamily IPv4).ServerAddresses -join ','; "
-              "$a.InterfaceGuid + '|' + $a.Name + '|' + $ip + '|' + $d")
-    out = {"device": "", "interface": "", "local_ip": "", "dns": []}
+              "$a.InterfaceGuid + '|' + $a.Name + '|' + $ip + '|' + $d + '|' + $a.MacAddress + '|' + "
+              "$a.InterfaceDescription")
+    out = {"guid": "", "interface": "", "local_ip": "", "dns": [], "mac": "", "description": ""}
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                            capture_output=True, text=True, timeout=30, creationflags=_NO_WINDOW)
-        guid, name, ip, dns = (r.stdout.strip().split("|") + ["", "", "", ""])[:4]
+        guid, name, ip, dns, mac, desc = (r.stdout.strip().split("|", 5) + [""] * 6)[:6]
         if guid.startswith("{"):
-            out.update(device="\\Device\\NPF_" + guid, interface=name, local_ip=ip,
-                       dns=[d for d in dns.split(",") if d])
+            out.update(guid=guid, interface=name, local_ip=ip, dns=[d for d in dns.split(",") if d],
+                       mac=mac.strip(), description=desc.strip())
     except (OSError, subprocess.SubprocessError):
         pass
     return out
@@ -91,7 +94,7 @@ class Relay:
                 return s
             except OSError:
                 s.close()
-        raise OSError("nessuna porta libera nell'intervallo riservato")
+        raise OSError(tr("nessuna porta libera nell'intervallo riservato"))
 
     # ------------------------------------------------------------------ DNS (dal relay, da una porta riservata)
     def _query(self, name: str, qtype: int) -> list[str]:
@@ -108,7 +111,7 @@ class Relay:
                 data, _ = s.recvfrom(4096)
             except OSError:
                 self._write({"opened_utc": now()[0], "dns": name, "remote_ip": server, "remote_port": 53,
-                             "local_port": port, "proto": "udp", "error": "nessuna risposta"})
+                             "local_port": port, "proto": "udp", "error": tr("nessuna risposta")})
                 continue
             finally:
                 s.close()
@@ -117,9 +120,9 @@ class Relay:
             self._write({"opened_utc": now()[0], "dns": name, "type": "A" if qtype == 1 else "AAAA",
                          "remote_ip": server, "remote_port": 53, "local_port": port, "proto": "udp"})
             if data[2] & 0x02:                              # risposta troncata: si passa al risolutore di sistema
-                raise OSError("risposta DNS troncata")
+                raise OSError(tr("risposta DNS troncata"))
             return self._answers(data, qtype)
-        raise OSError("nessun server DNS ha risposto")
+        raise OSError(tr("nessun server DNS ha risposto"))
 
     @staticmethod
     def _skip_name(data: bytes, pos: int) -> int:
@@ -187,7 +190,7 @@ class Relay:
         while len(buf) < n:
             chunk = sock.recv(n - len(buf))
             if not chunk:
-                raise OSError("connessione chiusa")
+                raise OSError(tr("connessione chiusa"))
             buf += chunk
         return buf
 
@@ -202,7 +205,7 @@ class Relay:
         if fallback:
             rec["dns_fallback"] = True
             self.dns_fallbacks += 1
-        last: Exception = OSError("nessun indirizzo")
+        last: Exception = OSError(tr("nessun indirizzo"))
         for addr in addrs[:4]:
             out = self._bound(socket.AF_INET6 if ":" in addr else socket.AF_INET, socket.SOCK_STREAM)
             try:
@@ -226,18 +229,18 @@ class Relay:
                     head += self._read(out, 1)
                 if b" 200" not in head.split(b"\r\n", 1)[0]:
                     out.close()
-                    raise OSError("il proxy HTTP ha rifiutato: " + head.split(b"\r\n", 1)[0].decode("latin-1"))
+                    raise OSError(tr("il proxy HTTP ha rifiutato: ") + head.split(b"\r\n", 1)[0].decode("latin-1"))
             else:
                 out.sendall(b"\x05\x01\x00")
                 if self._read(out, 2) != b"\x05\x00":
                     out.close()
-                    raise OSError("il proxy SOCKS5 chiede un'autenticazione")
+                    raise OSError(tr("il proxy SOCKS5 chiede un'autenticazione"))
                 name = host.encode("idna")
                 out.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack("!H", port))
                 rep = self._read(out, 4)
                 if rep[1] != 0:
                     out.close()
-                    raise OSError(f"il proxy SOCKS5 ha rifiutato (codice {rep[1]})")
+                    raise OSError(tr("il proxy SOCKS5 ha rifiutato (codice {x})", x=rep[1]))
                 self._read(out, {1: 4, 4: 16}.get(rep[3]) or self._read(out, 1)[0])
                 self._read(out, 2)
         out.settimeout(None)
@@ -267,7 +270,7 @@ class Relay:
             rec.update(host=host, port=port)
             if cmd != 1:                                     # solo CONNECT: niente UDP fuori dal relay
                 client.sendall(b"\x05\x07\x00\x01" + bytes(6))
-                rec["error"] = f"comando SOCKS {cmd} non ammesso"
+                rec["error"] = tr("comando SOCKS {cmd} non ammesso", cmd=cmd)
                 return
             try:
                 out = self._connect(host, port, rec)

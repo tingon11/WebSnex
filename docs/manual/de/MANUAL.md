@@ -1,0 +1,393 @@
+# WebSnex-Handbuch
+
+WebSnex sichert Webseiten als Beweismittel. Es öffnet einen isolierten forensischen Browser (Firefox ESR, gesteuert über WebDriver BiDi), sichert die Beweise, die der Bediener auswählt (Bildschirmfotos, Seitenquelltexte, Netzwerkprotokoll, heruntergeladene Dateien), protokolliert jeden Vorgang in einem hashverketteten Audit-Protokoll und schließt jede Sitzung mit einem Manifest der Hashwerte, einem qualifizierten Zeitstempel und, falls gewünscht, der Signatur des Bedieners ab. Fälle werden mit einem Siegel und den endgültigen PDF-Berichten abgeschlossen und in einem geprüften ZIP-Archiv archiviert.
+
+Dieses Handbuch beschreibt jeden Bildschirm und jede Einstellung und folgt dann Schritt für Schritt einer vollständigen Sicherung von https://www.bbc.com/.
+
+> Die Abbildungen zeigen einen **Demofall** (DEMO-001/2026, „Demo-Bediener", Ordner `C:\WebSnex-Demo`): Die Daten sind erfunden und dienen nur als Beispiel. Die roten Zahlen in den Abbildungen entsprechen den Zahlen in Klammern im Text, zum Beispiel (3).
+
+## Inhalt
+
+1. [Erster Start: Sprache und Haftungsausschluss](#1-erster-start-sprache-und-haftungsausschluss)
+2. [Das Hauptfenster](#2-das-hauptfenster)
+3. [Die Konfiguration](#3-die-konfiguration)
+4. [Vollständiges Beispiel: Sicherung von www.bbc.com](#4-vollständiges-beispiel-sicherung-von-wwwbbccom)
+5. [Was im Fallordner liegt](#5-was-im-fallordner-liegt)
+6. [Bewährte Vorgehensweisen und häufige Probleme](#6-bewährte-vorgehensweisen-und-häufige-probleme)
+
+## 1. Erster Start: Sprache und Haftungsausschluss
+
+WebSnex ist portabel: Es wird nicht installiert. Starten Sie `WebSnex.exe` (oder, aus dem Quellcode, `python gui.py`) aus seinem Ordner, auch von einem USB-Stick. Einstellungen, heruntergeladene Komponenten, temporäre Dateien und Fälle bleiben im Programmordner.
+
+Beim ersten Start fragt WebSnex nach der Sprache. Die Wahl gilt für die Oberfläche und die PDF-Berichte und kann jederzeit im Reiter Allgemein der Konfiguration geändert werden.
+
+![Wahl der Sprache beim ersten Start](../img/de/01_lingua.png)
+
+Danach erscheint der Haftungsausschluss in der gewählten Sprache. Lesen Sie ihn bis zum Ende: Mit «Ich akzeptiere» (1) startet das Programm und die akzeptierte Version wird in `config.json` vermerkt; mit «Ich lehne ab» (2) wird das Programm beendet. Ändert sich der Text in einer künftigen Version, wird erneut gefragt. Der Text bleibt über die Schaltfläche «Haftungsausschluss» im Reiter Allgemein lesbar.
+
+![Haftungsausschluss](../img/de/02_disclaimer.png)
+
+## 2. Das Hauptfenster
+
+![Das Hauptfenster](../img/de/03_principale.png)
+
+Das Hauptfenster hat drei Teile: die Befehlsspalte links, den Arbeitsbereich in der Mitte und eine Statusleiste unten.
+
+**Arbeit** (oben links):
+
+- (1) «Fälle»: die Liste der Fälle mit den Befehlen zum Öffnen, Ansehen, Prüfen, Versiegeln, Archivieren und Exportieren.
+- (2) «Aktueller Fall»: die Daten des Falls, an dem Sie arbeiten, und der Start einer neuen Sitzung im forensischen Browser.
+- (3) «Einstellungen»: die Reiter der Einstellungen (Kapitel 3).
+
+**Werkzeuge**:
+
+- (4) «Einstellungen speichern»: schreibt die Einstellungen in `config.json`. Sie werden außerdem beim Start jeder Sitzung und beim Schließen des Programms gespeichert.
+- (5) «Fallordner öffnen»: öffnet den Fallordner im Datei-Explorer.
+- (6) «Handbuch»: öffnet dieses Handbuch in einem Fenster, mit Kapitelverzeichnis und Suche (Strg+F).
+
+**Prüfungen**:
+
+- (7) «Uhrzeit mit NTP vergleichen»: vergleicht die PC-Uhr mit dem im Reiter Zeit und Signatur eingetragenen NTP-Server und zeigt die Abweichung.
+- (8) «Komponentenstatus aktualisieren»: sucht Firefox und die übrigen Komponenten erneut (nützlich nach einem Download).
+
+**Status** (9): Fünf Anzeigen zeigen, ob alles bereit ist. *GECKO* ist die gefundene Firefox-Version, *KANAL* der Release-Kanal (ESR wird für wiederholbare Sicherungen empfohlen), *NETZ* der Netzausgang des forensischen Browsers, *ZEIT* die Abweichung der Uhr gegenüber NTP, *DISK* ob der Fallordner beschreibbar ist. Grün = in Ordnung, gelb = prüfen, rot = beheben.
+
+In der Kopfzeile zeigt das Feld (10) die Nummer des aktuellen Falls und rechts (11) den Zustand des forensischen Browsers (angehalten, startet, Sicherung läuft, wird geschlossen). Die untere Leiste (12) zeigt das Ergebnis des letzten Vorgangs; rechts stehen das Betriebssystem und die Angaben des Autors.
+
+In den Reitern der Konfiguration und im aktuellen Fall erscheinen außerdem fünf Übersichtsfelder: Fall, Bediener, Engine (Firefox-Version), Netzausgang und Uhr. Was noch fehlt, ist gelb markiert.
+
+## 3. Die Konfiguration
+
+Drücken Sie (3) «Einstellungen» und wählen Sie einen Reiter. Jeder Reiter wird unten mit allen Einträgen beschrieben. Das Beispiel in diesem Handbuch verwendet: Logo und Kopfzeile der Organisation, Manifest-Signatur **aus** (kein Zertifikat geladen), HAR-Archiv und Video **aus**, alles andere in der Standardeinstellung.
+
+### 3.1 Allgemein
+
+![Reiter Allgemein](../img/de/04_generale.png)
+
+Feld **Berichtskopf**: Logo und drei Zeilen der Firma, Behörde oder Dienststelle des Bedieners. Sie erscheinen groß auf dem Deckblatt der PDF-Berichte und klein in der Kopfzeile jeder Seite.
+
+- (1) Der Reiter Allgemein.
+- (2) Logo: der Pfad des Logos. Er wird mit (3) «Durchsuchen…» gewählt (PNG oder JPG; transparenter Hintergrund empfohlen). Die Datei wird in den Ordner `branding` des Programms kopiert und ihr Hashwert im Bericht vermerkt. Im Beispiel ist es das Logo von OSInt Info.
+- (4) Die Vorschau des gewählten Logos.
+- (5) Zeile 1, (6) Zeile 2, (7) Zeile 3: die Kopfzeilen, zum Beispiel Behörde, Dienststelle und Standort. Im Beispiel lautet Zeile 1 „OSInt Info", die übrigen bleiben leer.
+- (8) «Logo entfernen»: entfernt das Logo aus den Berichten.
+
+Feld **Fälle**: eine Erinnerung, wie Fälle funktionieren (sie bleiben offen, bis Sie sie auf der Seite Fälle schließen und versiegeln).
+
+Feld **Sprache**:
+
+- (9) Die Sprache der Oberfläche und der PDF-Berichte. Die Änderung gilt sofort (das Fenster wird in der neuen Sprache neu aufgebaut); bereits erstellte Berichte bleiben in ihrer Sprache. Während einer Sicherungssitzung kann die Sprache nicht geändert werden.
+- (10) «Haftungsausschluss»: zeigt den beim ersten Start akzeptierten Haftungsausschluss erneut an.
+
+### 3.2 Ziel
+
+![Reiter Ziel](../img/de/05_destinazione.png)
+
+- (1) Der Reiter Ziel.
+- (2) Ordner: wo die Fälle angelegt werden. Jeder Fall hat einen eigenen Ordner mit dem Audit-Protokoll (`audit.jsonl`); darin hat jede Sitzung einen Ordner mit Datum und Uhrzeit, der nie wiederverwendet wird. Leer = der Ordner `cases` neben dem Programm.
+- (3) «Durchsuchen…»: wählt einen anderen Ordner (zum Beispiel eine externe Festplatte nur für Beweismittel).
+
+### 3.3 Netzwerkpfad
+
+![Reiter Netzwerkpfad](../img/de/06_rete.png)
+
+Feld **Wo Sie hinausgehen**: wie der forensische Browser ins Netz gelangt. Der Proxy gilt nur für den forensischen Browser, nicht für den Rest des PCs.
+
+- (1) Der Reiter Netzwerkpfad.
+- (2) **Ausgang**: keiner (direkt), *HTTP*, *SOCKS5* oder *Tor*. Mit *Tor* nutzt WebSnex den bereits auf dem PC laufenden Tor-Dienst (SOCKS5 auf 127.0.0.1:9050, sofern nichts anderes angegeben) oder startet das im Reiter Komponenten heruntergeladene Tor und beendet es am Ende der Sitzung.
+- (3) Host und (4) Port des Proxys (bei Tor können sie leer bleiben).
+- (5) SOCKS5: Namen löst der Proxy auf (kein DNS-Leck): Mit einem SOCKS5-Proxy löst der Proxy auch die Namen der Websites auf, sodass keine DNS-Anfragen den PC verlassen.
+- (6) Verwendetes VPN: freier Text (zum Beispiel Anbieter und Stadt), der im Audit-Protokoll vermerkt wird. WebSnex verwaltet das VPN nicht, es vermerkt es nur.
+- (7) **DNS**: der DNS-Server. *System* nutzt den des PCs (meist den Router); *Google*, *Cloudflare*, *Quad9* sind öffentliche Server; *benutzerdefiniert* nutzt die in (8) angegebenen Adressen. Der öffentliche Server gilt für die DNS-Erhebung der Website und für die Paketkopie; ohne Paketkopie nutzt der Browser DNS-over-HTTPS desselben Anbieters. Bei einem Proxy, der Namen auflöst, entscheidet der Proxy. Der verwendete Server wird im Audit-Protokoll vermerkt. Im Beispiel: *Google*.
+- (8) Eigener DNS: eine oder zwei IP-Adressen, bei der Wahl *benutzerdefiniert*.
+
+Feld **Netzwerk-Momentaufnahme**: Vor dem Surfen hält WebSnex im Fallordner fest, wie das Netz in diesem Moment aussah.
+
+- (9) Öffentliche Ausgangs-IP: die IP, mit der der Browser ins Internet geht, vom Browser selbst gesehen (also hinter demselben Proxy oder VPN).
+- (10) IP-Dienst: der Dienst, der die öffentliche IP zurückgibt (Standard `https://api.ipify.org`).
+- (11) IP-Adressen der Website (DNS), (12) Domaininhaber (whois), (13) Weg zur Website (Traceroute): die Erhebungen zur Startseite, mit Hashwert im Ordner `network` der Sitzung gespeichert. DNS und Traceroute gehen vom PC aus: Bei aktivem Proxy werden sie übersprungen, um die echte IP nicht preiszugeben.
+
+Feld **Rohdatenverkehr**:
+
+- (14) Kopie der Pakete des forensischen Browsers im Format pcapng: zusätzlich zum HTTP-Protokoll eine Kopie der Pakete nur des forensischen Browsers (der Verkehr anderer Programme gelangt nie in die Datei). Die Aufzeichnung erfolgt mit pktmon, das in Windows enthalten ist, und erfordert Administratorrechte: Beim Start der Sitzung fragt Windows nach einer Bestätigung. Im Beispiel aus.
+- (15) Auch die TLS-Schlüssel der Sitzung speichern: mit der Paketkopie die Schlüssel, um den verschlüsselten Verkehr mit Wireshark im Klartext zu lesen.
+
+Darunter zeigt eine Zeile an, ob die Paketaufzeichnung auf diesem PC verfügbar ist.
+
+### 3.4 Beweismittel
+
+![Reiter Beweismittel](../img/de/07_prove.png)
+
+Feld **Was gesichert werden kann**: die Schaltflächen im Sitzungsfenster. Jede Datei wird in dem Moment, in dem sie entsteht, mit ihrem Hashwert versiegelt.
+
+- (1) Der Reiter Beweise.
+- (2) Bildschirmfoto des sichtbaren Bereichs (PNG): der im Browserfenster sichtbare Teil der Seite.
+- (3) Bildschirmfoto der ganzen Seite (PNG): die ganze Seite von oben bis unten.
+- (4) Seitenquelltext so, wie er im Browser ist (DOM): der HTML-Code der Seite, wie der Browser ihn aufgebaut hat.
+- (5) Ein automatisches Bildschirmfoto bei jeder geladenen Seite: ein automatisches Bildschirmfoto jeder neuen Seite.
+
+Feld **Fortlaufende Aufzeichnung**: was während der ganzen Sitzung selbsttätig aufgezeichnet wird.
+
+- (6) Quelltext und Hash jeder geladenen Seite.
+- (7) Heruntergeladene Dateien im Sitzungsordner, mit Hash.
+- (8) HTTP-Protokoll: jede Anfrage und Antwort, mit Headern und Zeiten (`network/http-log.jsonl`).
+- (9) HAR-1.2-Archiv, mit den Antwortinhalten: entsteht beim Schließen aus dem HTTP-Protokoll. Im Beispiel **aus**.
+- (10) Sitzungsfilm (Browserfenster): nimmt nur das Fenster des forensischen Browsers auf, auch wenn es von anderen Fenstern verdeckt ist. Im Beispiel **aus**.
+- (11) Bilder/s: Bilder pro Sekunde des Videos (1 bis 30, empfohlen 10-15).
+
+### 3.5 Siegel
+
+![Reiter Siegel](../img/de/08_sigilli.png)
+
+- (1) Der Reiter Siegel.
+- (2) SHA-256 wird für jedes Beweismittel immer berechnet.
+- (3) SHA-1 hinzufügen und (4) MD5 hinzufügen: zusätzliche Hashwerte für Labore, die sie noch verlangen (allein reichen sie nicht mehr aus).
+- (5) Hashverkettetes Audit-Protokoll: Jede Zeile des Protokolls trägt den Hashwert der vorherigen; wer eine Zeile entfernt oder ändert, bricht die Kette.
+- (6) Manifest mit Hashes beim Schließen (manifest.json + .sha256): beim Schließen der Sitzung die Liste aller ihrer Dateien mit Hashwert. Zeitstempel und Signatur beziehen sich auf diese Datei.
+
+### 3.6 Zeit und Signatur
+
+![Reiter Zeit und Signatur](../img/de/09_tempo_firma.png)
+
+Feld **Gesicherte Zeit**:
+
+- (1) Der Reiter Zeit und Signatur.
+- (2) PC-Uhr mit NTP vergleichen: Beim Öffnen jeder Sicherung wird die PC-Uhr mit einem NTP-Server verglichen und die Abweichung protokolliert. Zeiten werden immer in UTC und in Ortszeit geschrieben.
+- (3) NTP-Server (Standard `pool.ntp.org`) und (4) das Ergebnis des letzten Vergleichs.
+
+Feld **Zeitstempel und Signatur**:
+
+- (5) RFC-3161-Zeitstempel auf dem Manifest: Eine TSA (Zeitstempeldienst) bestätigt, dass das Manifest zu diesem Zeitpunkt existierte. Es entsteht `manifest.json.tsr`, das sofort geprüft wird. An die TSA wird nur der Hashwert des Manifests gesendet, vom PC aus und nicht über den Proxy des Browsers.
+- (6) TSA-Dienst: die Adresse der Haupt-TSA (Standard `https://freetsa.org/tsr`).
+- (7) Ersatz-TSA: weitere TSAs, durch Leerzeichen getrennt, die der Reihe nach versucht werden, wenn die Haupt-TSA nicht antwortet. Antwortet keine, kann der Zeitstempel später auf der Seite Fälle angefordert werden («Fehlender Zeitstempel»); beim Schließen des Falls wird es erneut versucht.
+- (8) Signatur des Manifests (abgetrenntes CMS / PKCS#7): signiert das Manifest mit dem Zertifikat des Bedieners (`manifest.json.p7s`). Im Beispiel **aus**: kein Zertifikat geladen.
+- (9) Zertifikat: die .p12- / .pfx-Datei des Bedieners. Das Kennwort wird bei jeder Sitzung abgefragt und nie gespeichert.
+- (10) «TSA testen»: fordert bei jeder angegebenen TSA einen Test-Zeitstempel an und zeigt, welche antworten.
+- (11) «Zertifikat testen…»: öffnet das Zertifikat mit seinem Kennwort und zeigt Inhaber, Aussteller und Ablaufdatum.
+- (12) Das Ergebnis der Tests. Im Beispiel haben alle TSAs geantwortet (✔).
+
+Ist die Signatur eingeschaltet, lässt sich das Zertifikat beim Start der Sitzung aber nicht öffnen, bietet WebSnex an, **ohne Signatur** fortzufahren: Die Wahl wird protokolliert und die Berichte kennzeichnen die Sitzung als „auf Wunsch des Bedieners nicht signiert".
+
+### 3.7 Browser
+
+![Reiter Browser](../img/de/10_browser.png)
+
+Feld **Gecko-Engine**:
+
+- (1) Der Reiter Browser.
+- (2) **firefox.exe**: das zu verwendende Firefox. Leer = das im Reiter Komponenten heruntergeladene portable Firefox ESR; fehlt es, das auf dem PC installierte.
+- (3) Version, Build und Herkunft des gefundenen Firefox (grün = ESR).
+
+Feld **Isoliertes Profil**: Der forensische Browser berührt nie Ihr eigenes Firefox. Er startet mit einem leeren Profil, ohne Verlauf, Cookies, Erweiterungen, Telemetrie oder Updates.
+
+- (4) Profil: Einweg (wird beim Schließen gelöscht) oder im Fall behalten (wenn Cookies und Cache der Sitzung gebraucht werden).
+- (5) Kein Festplatten-Cache.
+- (6) Sprachen: die bevorzugten Sprachen, die an die Websites gesendet werden (Header Accept-Language).
+- (7) Breite und (8) Höhe des Fensters des forensischen Browsers, in Pixeln.
+
+### 3.8 Komponenten
+
+![Reiter Komponenten](../img/de/11_componenti.png)
+
+- (1) Der Reiter Komponenten.
+- (2) **Portables Firefox ESR**: Version, Ordner, Download-Datum und SHA-512-Hashwert der Engine des forensischen Browsers. Es wird von Mozilla in den Ordner `tools` heruntergeladen, mit dem von Mozilla veröffentlichten Hashwert verglichen und ohne Installation entpackt. Es bleibt auf der heruntergeladenen Version.
+- (3) «Herunterladen / aktualisieren» lädt die Komponente herunter oder aktualisiert sie; «Entfernen» entfernt sie; (4) «Ordner tools öffnen» öffnet den Komponentenordner.
+- (5) **pktmon**: die in Windows 10 (ab 2004) und Windows 11 enthaltene Paketaufzeichnung. Kein Treiber zu installieren.
+- (6) **Wireshark** (optional): dient zum Lesen der pcapng-Aufzeichnungen. Es wird heruntergeladen, mit dem veröffentlichten SHA-256-Hashwert geprüft und ohne Installation nach `tools` entpackt.
+- (7) **Tor · Expert Bundle**: wird für den Ausgang *Tor* benötigt, wenn Tor nicht bereits auf dem PC läuft. Es wird von dist.torproject.org heruntergeladen, geprüft und nach `tools/tor` entpackt.
+
+![Reiter Komponenten, unterer Teil](../img/de/11b_componenti_basso.png)
+
+Unten im Reiter: der Status von Tor (1) mit seinen Schaltflächen (2) und der Hinweis (3) **Alles in einem Ordner**: WebSnex installiert nichts im System, und sein Ordner kann auf einen anderen PC oder einen USB-Stick kopiert werden.
+
+### 3.9 Die Konfiguration speichern
+
+![Konfiguration gespeichert](../img/de/12_salvata.png)
+
+Drücken Sie (1) «Einstellungen speichern»: Die untere Leiste (2) bestätigt das Speichern.
+
+## 4. Vollständiges Beispiel: Sicherung von www.bbc.com
+
+Der ganze Ablauf: neuer Fall, Sitzung im forensischen Browser auf https://www.bbc.com/, Bildschirmfoto der ganzen Seite, Schließen und Versiegeln der Sitzung, Prüfen, Schließen und Versiegeln des Falls, Archivieren.
+
+### 4.1 Neuer Fall
+
+![Seite Fälle, noch leer](../img/de/13_casi_vuoto.png)
+
+Öffnen Sie über das Menü links die Seite «Fälle» und drücken Sie (1) «Neuer Fall». Der Filter (2) zeigt alle Fälle, nur die offenen, nur die versiegelten oder das Archiv; (3) zeigt den verwendeten Fallordner.
+
+WebSnex wechselt zur Seite Aktueller Fall mit leeren Feldern.
+
+![Daten des Falls und des Bedieners](../img/de/14_caso_compilato.png)
+
+Feld **Der Fall**: Diese Daten kennzeichnen den Fall, geben seinem Ordner den Namen und werden bei jeder Sitzung im Audit-Protokoll wiederholt. Nach der ersten Sitzung können sie nicht mehr geändert werden. Mit * gekennzeichnete Felder sind Pflicht.
+
+- (1) Nummer *: Verfahrens- oder Aktenzeichen (im Beispiel DEMO-001/2026).
+- (2) Gegenstand *: worum es geht.
+- (3) Angeordnet von: Justizbehörde oder Auftraggeber.
+- (4) Auftrag: Akt und Datum des Auftrags oder der Beauftragung.
+- (5) Beteiligte: beteiligte Personen.
+- (6) Notizen: Fragestellung, Verweise.
+
+Feld **Wer arbeitet**: die Person am Browser. Jede Zeile des Protokolls trägt ihren Namen, zusammen mit dem PC-Namen und dem Windows-Benutzer.
+
+- (7) Bearbeiter *: Vor- und Nachname.
+- (8) Funktion, (9) Dienstnummer, (10) Behörde / Kanzlei, (11) Kontakt.
+
+Drücken Sie dann (12) «Fall mit diesen Daten anlegen». Alternativ können Sie sofort (13) «Neue Sitzung im Browser starten» drücken: Der Fall wird mit den eingegebenen Daten angelegt. (14) «PDF-Bericht des Falls» erstellt jederzeit den PDF-Bericht des Falls mit allen Sitzungen.
+
+### 4.2 Der Fall ist angelegt
+
+![Fall angelegt](../img/de/15_caso_creato.png)
+
+Der Fall wird zum aktuellen Fall: Seine Nummer erscheint im Feld (2) der Kopfzeile, und die untere Leiste (3) bestätigt den angelegten Ordner. Die Schaltfläche (1) «Neue Sitzung im Browser starten» pulsiert: Das ist der nächste Schritt.
+
+### 4.3 Neue Sitzung
+
+![Fenster Neue Sitzung](../img/de/16_nuova_sessione.png)
+
+Nach «Neue Sitzung im Browser starten» fragt WebSnex nach:
+
+- (1) Ort *: wo die Sitzung stattfindet (im Beispiel „Verona (Demo)").
+- (2) Anwesende: weitere anwesende Personen (leer = niemand).
+- (3) Zu öffnende Adresse *: die Seite, mit der der forensische Browser startet, hier `https://www.bbc.com/`. Es werden nur korrekt gebildete Adressen mit http:// und https:// akzeptiert.
+
+Alles wird im Audit-Protokoll, im Manifest und im Bericht festgehalten. Drücken Sie (4) «Browser öffnen» (oder (5) Abbrechen).
+
+Ist die Manifest-Signatur eingeschaltet, fragt WebSnex jetzt nach dem Kennwort des Zertifikats. Ist die Paketkopie eingeschaltet, fragt Windows nach der Bestätigung der Administratorrechte für pktmon.
+
+### 4.4 Das Sitzungsfenster und der forensische Browser
+
+Bevor die Seite geöffnet wird, prüft WebSnex die Zeit mit NTP, vermerkt die öffentliche Ausgangs-IP und erhebt Daten zur Website (DNS, whois, Traceroute). Dann öffnen sich zwei Fenster: der forensische Browser und daneben das Steuerfenster der Sitzung.
+
+![Das Sitzungsfenster](../img/de/17_sessione_avviata.png)
+
+Oben steht gut sichtbar der aktuelle Fall mit Ort und Bediener. Darunter:
+
+- (1) Der Zustand der Sitzung: *läuft*, *wird geschlossen…*, *versiegelt*.
+- (2) Gesicherte Beweise, (3) HTTP-Anfragen, (4) Dauer: die Zähler der Sitzung.
+- (5) Adresse und (6) «Öffnen»: öffnen eine andere Adresse im forensischen Browser (auch mit der Eingabetaste). Man kann auch direkt im Browser surfen.
+- (7) «Sichtbarer Ausschnitt», (8) «Ganze Seite», (9) «Seitenquelltext»: sichern das entsprechende Beweismittel der geöffneten Seite.
+- (10) «Anmerkung» mit dem in (11) geschriebenen Text: eine Notiz des Bedieners im Audit-Protokoll (auch mit der Eingabetaste).
+- (12) «Video der Seite sichern»: sichert das Video auf der Seite (Originaldatei, wenn möglich, sonst eine Aufnahme).
+- (13) «Sitzung schließen und versiegeln» und (14) «Ordner öffnen» (der Sitzungsordner).
+- (15) Audit-Protokoll: die Vorgänge der Sitzung, während sie geschehen. Der Schalter Immer im Vordergrund hält das Fenster über den anderen.
+
+![Der forensische Browser auf www.bbc.com](../img/de/18_browser_bbc.png)
+
+Der forensische Browser ist ein normales Firefox mit einem isolierten Profil. Beim Öffnen zeigt die Website die Cookie-Einwilligung: Der Bediener entscheidet, wie jeder andere Nutzer auch, wie er antwortet (im Beispiel „I do not agree"). Jede geladene Seite wird mit ihrem Quelltext und Hashwert vermerkt.
+
+![Die Seite ist bereit zur Sicherung](../img/de/18b_browser_bbc_pronto.png)
+
+### 4.5 Bildschirmfoto der ganzen Seite
+
+![Sicherung der ganzen Seite läuft](../img/de/19_pagina_intera_in_corso.png)
+
+Drücken Sie (1) «Ganze Seite». Der rote Hinweis (2) erscheint: Die Seite scrollt selbsttätig bis zum Ende und wird zu einem einzigen Bild zusammengesetzt. Benutzen Sie den Browser nicht, bis der Vorgang beendet ist. Bei endlos scrollenden Seiten (soziale Netzwerke) wird nur der bereits geladene Inhalt gesichert: Scrollen Sie die Seite vorher so weit wie nötig.
+
+![Bildschirmfoto gesichert](../img/de/20_pagina_intera_fatta.png)
+
+Am Ende steigt der Zähler (1) und das Protokoll (2) zeigt die Datei `screenshots/…_pagina.png` mit ihrem SHA-256-Hashwert.
+
+### 4.6 Die Sitzung schließen und versiegeln
+
+Drücken Sie «Sitzung schließen und versiegeln». WebSnex schließt den Browser, schreibt das Manifest mit dem Hashwert jeder Datei der Sitzung, fordert den Zeitstempel (und die Signatur, falls eingeschaltet) an, prüft alles und vermerkt das Schließen im Protokoll.
+
+![Sitzung versiegelt](../img/de/21_sessione_sigillata.png)
+
+Der Zustand (1) wird *versiegelt*. (2) «PDF-Bericht» erstellt den PDF-Bericht des Falls, (3) «Ordner öffnen» öffnet den Sitzungsordner; das Protokoll (4) zeigt das Ergebnis des Zeitstempels und des Siegels. Das Sitzungsfenster kann jetzt geschlossen werden.
+
+### 4.7 Den Fall prüfen und ansehen
+
+![Der Fall auf der Seite Fälle](../img/de/22_casi_aperto.png)
+
+Wählen Sie auf der Seite Fälle den Fall in der Liste (1): rechts (2) seine Details. Die Befehle:
+
+- (3) «Neuer Fall».
+- (4) «Fall öffnen und fortsetzen»: Der Fall wird zum aktuellen Fall, um weitere Sitzungen hinzuzufügen.
+- (5) «Einsehen (schreibgeschützt)»: Sitzungen, Beweismittel und Protokolle des Falls, ohne sie ändern zu können.
+- (6) «Ordner öffnen»: der Fallordner.
+- (7) «Protokolle des Falls prüfen»: berechnet die Kette des Audit-Protokolls, die Manifeste aller Sitzungen und, falls vorhanden, das Siegel neu.
+- (8) «Siegel prüfen»: prüft bei einem versiegelten Fall jede Datei erneut gegen `seal.json`.
+- (9) «Fehlender Zeitstempel»: fordert den Zeitstempel für geschlossene Sitzungen an, die keinen erhalten haben (TSA beim Schließen nicht erreichbar).
+- (10) «Archivieren (Zip + Hash)…» und (11) «Exportieren (Zip + Hash)…»: für versiegelte Fälle (Abschnitte 4.9 und 6).
+- (12) «Fall löschen…»: löscht einen offenen Fall endgültig; das Löschen bleibt im Fallregister vermerkt.
+- (13) «Fall schließen und versiegeln…».
+
+![Protokolle geprüft](../img/de/23_registri_controllati.png)
+
+Nach (1) «Protokolle des Falls prüfen» zeigt die Leiste (2) das Ergebnis: grün, wenn alles unversehrt ist. Ein Klick auf die Leiste öffnet die Einzelheiten der Prüfung.
+
+![Ansicht nur lesend](../img/de/24_consultazione.png)
+
+«Einsehen (schreibgeschützt)» öffnet den Fall in einem eigenen Fenster: (1) die Sitzungen, die Falldaten und das Audit-Protokoll; (2) der Inhalt des gewählten Eintrags mit Uhrzeit, Art und Datei; (3) die Angaben zur gewählten Datei (Pfad, Größe, vermerkter Hashwert, Protokolleintrag) und darunter die Vorschau mit dem Ergebnis der Hashprüfung. (4) «Kopie mit dem Standardprogramm öffnen» öffnet eine Kopie der Datei (das Original bleibt unberührt); (5) «Protokoll prüfen» berechnet die Kette des Audit-Protokolls neu.
+
+### 4.8 Den Fall schließen und versiegeln
+
+Wenn die Sicherungen abgeschlossen sind, wählen Sie den Fall und drücken Sie «Fall schließen und versiegeln…».
+
+![Bestätigung des Siegels](../img/de/25_conferma_sigillo.png)
+
+Das Bestätigungsfenster erklärt, was geschieht: WebSnex prüft das Audit-Protokoll und die Hashwerte aller Sitzungen, erstellt im Ordner `reports` die endgültigen PDF-Berichte (einen für den Fall und einen je Sitzung), schreibt `seal.json` mit dem Hashwert jeder Datei und vermerkt das Siegel im Protokoll. Danach sind die Dateien schreibgeschützt und der Fall nimmt keine Sitzungen mehr an. Drücken Sie (1) Fall versiegeln (oder (2) Abbrechen zum Abbrechen).
+
+![Fall versiegelt](../img/de/26_caso_sigillato.png)
+
+Der Fall erscheint in der Liste (1) als *VERSIEGELT*, mit seinen Details (2). Jetzt sind (3) «Siegel prüfen» und (4) «Archivieren (Zip + Hash)…» aktiv; die Statuszeile (5) zeigt den Hashwert von `seal.json` und den Berichtsordner.
+
+![Prüfung des Siegels](../img/de/27_verifica_sigillo.png)
+
+«Siegel prüfen» prüft jede Datei des Falls erneut gegen `seal.json` und zeigt das Ergebnis.
+
+### 4.9 Den Fall archivieren
+
+Wählen Sie den versiegelten Fall und drücken Sie «Archivieren (Zip + Hash)…».
+
+![Bestätigung der Archivierung](../img/de/28_conferma_archivio.png)
+
+Der Fall wird geprüft (Siegel und Hashwerte), in ein ZIP gepackt, Datei für Datei gegen `seal.json` zurückgelesen und mit seinem SHA-256-Hashwert und einem Datenblatt mit den Grundangaben ins Fallarchiv (`cases\_archivio`) verschoben. Drücken Sie (1) Archivieren.
+
+![Fall archiviert](../img/de/29_archiviato.png)
+
+Die Statuszeile (1) zeigt das erstellte ZIP und seinen Hashwert. Der Fall verschwindet aus der Liste der offenen und versiegelten Fälle.
+
+![Der Filter Archiv](../img/de/30_archivio.png)
+
+Mit dem Filter (1) Archiv zeigt die Liste (2) die archivierten Fälle und (3) ihre Details. Von hier aus: (4) «Einsehen (schreibgeschützt)» öffnet eine aus dem geprüften ZIP entpackte Kopie, (5) «Zip prüfen» prüft das Archiv erneut, (6) «Exportieren (Zip + Hash)…» kopiert das ZIP in einen Ordner Ihrer Wahl (zum Beispiel auf einen zu übergebenden Datenträger) mit Hashwert und einer PDF-Bescheinigung.
+
+Die Demo-Sicherung ist abgeschlossen.
+
+## 5. Was im Fallordner liegt
+
+```
+cases\
+  DEMO-001-2026\                    der Fall
+    case.json                       Falldaten
+    audit.jsonl                     hashverkettetes Audit-Protokoll
+    20261213-191521\                eine Sitzung (Datum und Uhrzeit der Eröffnung)
+      screenshots\                  Bildschirmfotos (…_visibile.png, …_pagina.png)
+      html\                         Quelltexte der Seiten (DOM)
+      network\                      HTTP-Protokoll, DNS, whois, Traceroute (pcapng und HAR, falls aktiv)
+      downloads\                    heruntergeladene Dateien
+      video\                        Video der Sitzung, falls aktiv
+      manifest.json                 Hashwerte aller Dateien der Sitzung
+      manifest.json.sha256
+      manifest.json.tsr             Zeitstempel RFC 3161
+      manifest.json.p7s             Signatur des Bedieners, falls aktiv
+    reports\                        endgültige PDF-Berichte (Fall und Sitzungen), mit .sha256
+    seal.json, seal.json.sha256     Siegel des Falls
+  _archivio\DEMO-001-2026\          nach der Archivierung: ZIP, Hashwert und Datenblatt
+  _registro-casi.jsonl              Register der Löschungen, Archivierungen, Exporte
+```
+
+Jede Zeile von `audit.jsonl` enthält UTC- und Ortszeit, Sitzung, Bediener, PC-Namen, Windows-Benutzer, eine lesbare Beschreibung des Vorgangs und den Hashwert der vorherigen Zeile. Die PDF-Berichte enthalten Falldaten, Bediener, verwendete Konfiguration, Netzwerkerhebungen, die Liste der Beweismittel mit Hashwerten, das vollständige Audit-Protokoll sowie das Ergebnis von Zeitstempel und Signatur.
+
+## 6. Bewährte Vorgehensweisen und häufige Probleme
+
+- **Firefox ESR**: Für wiederholbare Sicherungen laden Sie Firefox ESR im Reiter Komponenten herunter: Die Version bleibt fest und wird protokolliert.
+- **PC-Zeit**: Ist die Anzeige *ZEIT* gelb oder rot, korrigieren Sie die Windows-Uhr vor der Sicherung.
+- **Banner und Anmeldeaufforderungen**: Antworten Sie im forensischen Browser wie ein Nutzer; die getroffenen Entscheidungen bleiben im HTTP-Protokoll und in den Quelltexten erhalten.
+- **Endlos scrollende Seiten**: Scrollen Sie die Seite vor dem Bildschirmfoto der ganzen Seite so weit wie nötig.
+- **TSA nicht erreichbar**: Die Sitzung wird trotzdem geschlossen; fordern Sie den Zeitstempel später mit «Fehlender Zeitstempel» an.
+- **Sprache**: Sie lässt sich nur bei geschlossenem forensischem Browser ändern.
+- **Export**: Um einen Fall zu übergeben, verwenden Sie «Exportieren (Zip + Hash)…»: Das ZIP erhält seinen Hashwert und eine PDF-Bescheinigung.
+- **Portabilität**: Kopieren Sie den ganzen Programmordner; die Fälle folgen dem in Ziel eingestellten Ordner.

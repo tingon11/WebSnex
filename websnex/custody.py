@@ -15,6 +15,7 @@ import json
 import os
 import threading
 from datetime import datetime, timezone
+from .i18n import tr
 
 GENESIS = "0" * 64
 
@@ -40,7 +41,10 @@ def _canonical(entry: dict) -> bytes:
 
 
 class Custody:
-    def __init__(self, path: str, chained: bool = True) -> None:
+    def __init__(self, path: str, chained: bool = True, allow_sealed: bool = False) -> None:
+        # caso sigillato (seal.json accanto al registro): il registro non si riapre piu' in scrittura
+        if not allow_sealed and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(path)), "seal.json")):
+            raise RuntimeError(tr("Il caso è sigillato: il suo registro di audit non accetta altre operazioni."))
         self.path = path
         self.chained = chained
         self.seq = 0
@@ -91,8 +95,8 @@ def verify(path: str) -> tuple[bool, str]:
             entry = json.loads(line)
             got = entry.pop("hash", None)
             if entry.get("prev") != prev:
-                return False, f"riga {n}: collegamento alla riga precedente non valido"
+                return False, tr("riga {n}: collegamento alla riga precedente non valido", n=n)
             if hashlib.sha256(prev.encode() + _canonical(entry)).hexdigest() != got:
-                return False, f"riga {n}: contenuto modificato"
+                return False, tr("riga {n}: contenuto modificato", n=n)
             prev = got
-    return True, f"{n} eventi integri"
+    return True, tr("{n} eventi integri", n=n)

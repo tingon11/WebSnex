@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import struct
 import time
+from .i18n import tr
 
 NTP_EPOCH = 2208988800  # secondi fra 1900-01-01 e 1970-01-01
 
@@ -24,7 +25,7 @@ def query(server: str, timeout: float = 4.0) -> dict:
         data, _ = s.recvfrom(512)
         t4 = time.time()
     if len(data) < 48:
-        raise OSError("risposta NTP troppo corta")
+        raise OSError(tr("risposta NTP troppo corta"))
     t2, t3 = _ts(data, 32), _ts(data, 40)
     return {"server": server, "offset": ((t2 - t1) + (t3 - t4)) / 2,
             "delay": (t4 - t1) - (t3 - t2), "server_time": t3}

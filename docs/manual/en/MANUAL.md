@@ -1,0 +1,393 @@
+# WebSnex Manual
+
+WebSnex captures web pages as evidence. It opens an isolated forensic browser (Firefox ESR driven through WebDriver BiDi), captures the evidence the operator chooses (screenshots, page sources, network log, downloaded files), records every operation in a hash-chained audit log and closes every session with a manifest of hashes, a trusted timestamp and, if you want, the operator's signature. Cases are closed with a seal and final PDF reports, and archived in a verified zip.
+
+This manual describes every screen and every setting, then follows a complete capture of https://www.bbc.com/ step by step.
+
+> The pictures show a **demo case** (DEMO-001/2026, "Demo Operator", folder `C:\WebSnex-Demo`): the data are made up and are only an example. The red numbers in the pictures match the numbers in brackets in the text, for example (3).
+
+## Contents
+
+1. [First start: language and disclaimer](#1-first-start-language-and-disclaimer)
+2. [The main window](#2-the-main-window)
+3. [The configuration](#3-the-configuration)
+4. [Complete example: capturing www.bbc.com](#4-complete-example-capturing-wwwbbccom)
+5. [What is in the case folder](#5-what-is-in-the-case-folder)
+6. [Good practice and common problems](#6-good-practice-and-common-problems)
+
+## 1. First start: language and disclaimer
+
+WebSnex is portable: it is not installed. Start `WebSnex.exe` (or, from source, `python gui.py`) from its folder, even from a USB stick. Settings, downloaded components, temporary files and cases stay in the program folder.
+
+On the first start WebSnex asks for the language. The choice applies to the interface and to the PDF reports, and can be changed at any time in the General tab of the configuration.
+
+![Choosing the language on the first start](../img/en/01_lingua.png)
+
+Then the disclaimer appears in the chosen language. Read it to the end: with «I accept» (1) the program starts and the accepted version is recorded in `config.json`; with «I decline» (2) the program closes. If the disclaimer text changes in a future version, you are asked again. The text can be read again with the «Disclaimer» button in the General tab.
+
+![Disclaimer](../img/en/02_disclaimer.png)
+
+## 2. The main window
+
+![The main window](../img/en/03_principale.png)
+
+The main window has three parts: the command column on the left, the work area in the middle and a status bar at the bottom.
+
+**Work** (top left):
+
+- (1) «Cases»: the list of cases, with the commands to open, view, check, seal, archive and export them.
+- (2) «Current case»: the details of the case you are working on, and the start of a new session in the forensic browser.
+- (3) «Settings»: the settings tabs (chapter 3).
+
+**Tools**:
+
+- (4) «Save settings»: writes the settings to `config.json`. Settings are also saved when every session starts and when the program closes.
+- (5) «Open cases folder»: opens the cases folder in File Explorer.
+- (6) «Manual»: opens this manual in a window, with the chapter index and search (Ctrl+F).
+
+**Checks**:
+
+- (7) «Compare the time with NTP»: compares the PC clock with the NTP server set in the Time and signature tab and shows the offset.
+- (8) «Refresh component status»: looks again for Firefox and the other components (useful after a download).
+
+**Status** (9): five lights tell you whether everything is ready. *GECKO* is the Firefox version found, *CHANNEL* its release channel (ESR is recommended for repeatable captures), *NETWORK* the forensic browser's network exit, *TIME* the clock offset from NTP, *DISK* whether the cases folder is writable. Green = fine, yellow = check it, red = fix it.
+
+In the header, box (10) shows the number of the current case and, on the right, (11) the state of the forensic browser (stopped, starting, capture in progress, closing). The bottom bar (12) shows the result of the last operation; on the right are the operating system and the author's details.
+
+The configuration tabs and the current case also show five summary boxes: case, operator, engine (Firefox version), network exit and clock. Whatever is still missing is shown in yellow.
+
+## 3. The configuration
+
+Press (3) «Settings» and choose a tab. Every tab is described below with all its items. The example in this manual uses: the organisation's logo and header, manifest signature **off** (no certificate loaded), HAR archive and video **off**, everything else at the default settings.
+
+### 3.1 General
+
+![General tab](../img/en/04_generale.png)
+
+**Report header** box: the logo and three lines of the operator's company, agency or unit. They appear large on the cover of the PDF reports and small in the header of every page.
+
+- (1) The General tab.
+- (2) Logo: the path of the logo. Choose it with (3) «Browse…» (PNG or JPG; a transparent background is recommended). The file is copied into the program's `branding` folder and its hash is recorded in the report. In the example it is the OSInt Info logo.
+- (4) The preview of the chosen logo.
+- (5) Line 1, (6) Line 2, (7) Line 3: the header lines, for example organisation, unit and office. In the example line 1 is "OSInt Info" and the others are empty.
+- (8) «Remove the logo»: removes the logo from the reports.
+
+**Cases** box: a reminder of how cases work (they stay open until you close and seal them from the Cases page).
+
+**Language** box:
+
+- (9) The language of the interface and of the PDF reports. The change applies at once (the window is rebuilt in the new language); reports already created stay in their language. The language cannot be changed during a capture session.
+- (10) «Disclaimer»: shows again the disclaimer accepted on the first start.
+
+### 3.2 Destination
+
+![Destination tab](../img/en/05_destinazione.png)
+
+- (1) The Destination tab.
+- (2) Folder: where cases are created. Every case has its own folder with the audit log (`audit.jsonl`); inside, every session has a folder named with date and time, never reused. Empty = the `cases` folder next to the program.
+- (3) «Browse…»: chooses another folder (for example an external disk reserved for evidence).
+
+### 3.3 Network path
+
+![Network path tab](../img/en/06_rete.png)
+
+**Where you go out from** box: how the forensic browser reaches the network. The proxy applies only to the forensic browser, not to the rest of the PC.
+
+- (1) The Network path tab.
+- (2) **Exit**: none (direct), *HTTP*, *SOCKS5* or *Tor*. With *Tor* WebSnex uses the Tor service already running on the PC (SOCKS5 on 127.0.0.1:9050 unless you set otherwise) or starts the Tor downloaded in the Components tab and stops it at the end of the session.
+- (3) Host and (4) Port of the proxy (they can stay empty for Tor).
+- (5) SOCKS5: names are resolved by the proxy (no DNS leak): with a SOCKS5 proxy the site names are resolved by the proxy too, so DNS queries do not leave the PC.
+- (6) VPN in use: free text (for example provider and city) recorded in the audit log. WebSnex does not manage the VPN: it records it.
+- (7) **DNS**: the DNS server. *system* uses the PC's one (usually the router); *Google*, *Cloudflare*, *Quad9* are public servers; *custom* uses the addresses entered in (8). The public server applies to the site's DNS survey and to the packet copy; without packet copy the browser uses the same provider's DNS-over-HTTPS. With a proxy that resolves names, the proxy decides. The server used goes into the audit log. In the example: *Google*.
+- (8) Custom DNS: one or two IP addresses, with the *custom* choice.
+
+**Network snapshot** box: before browsing, WebSnex records in the case folder what the network looked like at that moment.
+
+- (9) Public exit IP: the IP with which the browser goes out to the Internet, as seen by the browser itself (so behind the same proxy or VPN).
+- (10) IP service: the service that returns the public IP (default `https://api.ipify.org`).
+- (11) Site IP addresses (DNS), (12) Domain registrant (whois), (13) Route to the site (traceroute): the surveys of the starting site, saved in the session's `network` folder with their hashes. DNS and traceroute start from the PC: with a proxy active they are skipped so as not to reveal the real IP.
+
+**Raw traffic** box:
+
+- (14) Copy of the forensic browser's packets in pcapng format: in addition to the HTTP log, a copy of the packets of the forensic browser only (other programs' traffic never enters the file). The capture is made by pktmon, included in Windows, and needs administrator rights: when the session starts Windows asks for confirmation. Off in the example.
+- (15) Also save the session's TLS keys: with the packet copy, the keys to read the encrypted traffic in clear with Wireshark.
+
+Below, a line says whether packet capture is available on this PC.
+
+### 3.4 Evidence
+
+![Evidence tab](../img/en/07_prove.png)
+
+**What can be captured** box: the buttons available in the session window. Every file is sealed with its hash the moment it is created.
+
+- (1) The Evidence tab.
+- (2) Screenshot of the visible area (PNG): the part of the page visible in the browser window.
+- (3) Screenshot of the full page (PNG): the whole page, from top to bottom.
+- (4) Page source as it is in the browser (DOM): the HTML code of the page as built by the browser.
+- (5) An automatic screenshot at every loaded page: an automatic screenshot of every new page.
+
+**Continuous recording** box: what is recorded by itself for the whole session.
+
+- (6) Source and hash of every loaded page.
+- (7) Files downloaded into the session folder, with hash.
+- (8) HTTP log: every request and response, with headers and times (`network/http-log.jsonl`).
+- (9) HAR 1.2 archive, with response bodies: created at closing from the HTTP log. **Off** in the example.
+- (10) Session clip (browser window): records only the forensic browser window, even when covered by other windows. **Off** in the example.
+- (11) Frames/s: frames per second of the video (1 to 30, 10-15 recommended).
+
+### 3.5 Seals
+
+![Seals tab](../img/en/08_sigilli.png)
+
+- (1) The Seals tab.
+- (2) SHA-256 is always computed on every piece of evidence.
+- (3) Add SHA-1 and (4) Add MD5: additional hashes for laboratories that still ask for them (on their own they are no longer enough).
+- (5) Hash-chained audit log: every line of the log carries the hash of the previous one; removing or changing a line breaks the chain.
+- (6) Manifest with hashes on closing (manifest.json + .sha256): when the session closes, the list of all its files with their hashes. Timestamp and signature are applied to this file.
+
+### 3.6 Time and signature
+
+![Time and signature tab](../img/en/09_tempo_firma.png)
+
+**Trusted time** box:
+
+- (1) The Time and signature tab.
+- (2) Compare the PC clock with NTP: when every capture opens, the PC clock is compared with an NTP server and the offset goes into the log. Times are always written in UTC and in local time.
+- (3) NTP server (default `pool.ntp.org`) and (4) the result of the last comparison.
+
+**Timestamp and signature** box:
+
+- (5) RFC 3161 timestamp on the manifest: a TSA (time-stamping authority) certifies that the manifest existed at that time. The file `manifest.json.tsr` is created and verified at once. Only the hash of the manifest is sent to the TSA, from the PC and not through the browser's proxy.
+- (6) TSA service: the address of the main TSA (default `https://freetsa.org/tsr`).
+- (7) Fallback TSA: other TSAs, separated by spaces, tried in order if the main one does not answer. If none answers, the timestamp can be requested later from the Cases page («Missing timestamp») and is retried when the case is closed.
+- (8) Manifest signature (detached CMS / PKCS#7): signs the manifest with the operator's certificate (`manifest.json.p7s`). **Off** in the example: no certificate loaded.
+- (9) Certificate: the operator's .p12 / .pfx file. The password is asked at every session and is never saved.
+- (10) «Test the TSA»: requests a test timestamp from every TSA listed and shows which ones answer.
+- (11) «Test the certificate…»: opens the certificate with its password and shows holder, issuer and expiry.
+- (12) The result of the tests. In the example every TSA answered (✔).
+
+If the signature is on but the certificate cannot be opened when the session starts, WebSnex offers to go on **without signature**: the choice is recorded in the log and the reports mark the session as "not signed by the operator's choice".
+
+### 3.7 Browser
+
+![Browser tab](../img/en/10_browser.png)
+
+**Gecko engine** box:
+
+- (1) The Browser tab.
+- (2) **firefox.exe**: the Firefox to use. Empty = the portable Firefox ESR downloaded in the Components tab; if missing, the one installed on the PC.
+- (3) Version, build and origin of the Firefox found (green = ESR).
+
+**Isolated profile** box: the forensic browser never touches your own Firefox. It starts with an empty profile, without history, cookies, extensions, telemetry or updates.
+
+- (4) Profile: disposable (deleted at closing) or keep in the case (if the session's cookies and cache are needed).
+- (5) No disk cache.
+- (6) Languages: the preferred languages sent to the sites (Accept-Language header).
+- (7) Width and (8) Height of the forensic browser window, in pixels.
+
+### 3.8 Components
+
+![Components tab](../img/en/11_componenti.png)
+
+- (1) The Components tab.
+- (2) **Portable Firefox ESR**: version, folder, download date and SHA-512 hash of the forensic browser engine. It is downloaded from Mozilla into the `tools` folder, checked against the hash published by Mozilla and extracted without installing anything. It stays at the downloaded version.
+- (3) «Download / update» downloads or updates the component; «Remove» removes it; (4) «Open tools folder» opens the components folder.
+- (5) **pktmon**: the packet capture included in Windows 10 (2004 and later) and Windows 11. No driver to install.
+- (6) **Wireshark** (optional): used to read the pcapng captures. It is downloaded, checked against the published SHA-256 hash and extracted into `tools` without installing it.
+- (7) **Tor · Expert Bundle**: needed for the *Tor* exit if Tor is not already running on the PC. It is downloaded from dist.torproject.org, checked and extracted into `tools/tor`.
+
+![Components tab, lower part](../img/en/11b_componenti_basso.png)
+
+At the bottom of the tab: the Tor status (1) with its buttons (2) and the reminder (3) **Everything in one folder**: WebSnex installs nothing in the system and its folder can be copied to another PC or to a USB stick.
+
+### 3.9 Saving the configuration
+
+![Configuration saved](../img/en/12_salvata.png)
+
+Press (1) «Save settings»: the bottom bar (2) confirms the save.
+
+## 4. Complete example: capturing www.bbc.com
+
+The whole path: new case, session in the forensic browser on https://www.bbc.com/, full-page screenshot, closing and sealing the session, checking, closing and sealing the case, archiving.
+
+### 4.1 New case
+
+![Cases page, still empty](../img/en/13_casi_vuoto.png)
+
+Open the «Cases» page from the menu on the left and press (1) «New case». Filter (2) shows all cases, only the open ones, only the sealed ones or the archive; (3) shows the cases folder in use.
+
+WebSnex switches to the Current case page with empty fields.
+
+![Case and operator details](../img/en/14_caso_compilato.png)
+
+**The case** box: these details identify the case, name its folder and are repeated in the audit log at every session. After the first session they can no longer be changed. Fields marked * are required.
+
+- (1) Number *: case or file number (in the example DEMO-001/2026).
+- (2) Subject *: what it is about.
+- (3) Ordered by: judicial authority or client.
+- (4) Assignment: deed and date of the assignment or delegation.
+- (5) Parties: parties involved.
+- (6) Notes: question, references.
+
+**Who operates** box: the person sitting at the browser. Every line of the log carries their name, together with the PC name and the Windows user.
+
+- (7) Operator *: first and last name.
+- (8) Role, (9) ID number, (10) Agency / firm, (11) Contact.
+
+Then press (12) «Create the case with these details». Alternatively you can press (13) «Start a new session in the browser» straight away: the case is created with the details entered. (14) «Case PDF report» creates the case PDF report, with all its sessions, at any time.
+
+### 4.2 The case is created
+
+![Case created](../img/en/15_caso_creato.png)
+
+The case becomes the current case: its number appears in the header box (2) and the bottom bar (3) confirms the folder created. Button (1) «Start a new session in the browser» pulses: it is the next step.
+
+### 4.3 New session
+
+![New session window](../img/en/16_nuova_sessione.png)
+
+When you press «Start a new session in the browser» WebSnex asks for:
+
+- (1) Place *: where the session takes place (in the example "Verona (demo)").
+- (2) Attendees: other people attending (empty = nobody).
+- (3) Address to open *: the page the forensic browser starts from, here `https://www.bbc.com/`. Only well-formed http:// and https:// addresses are accepted.
+
+Everything goes into the audit log, the manifest and the report. Press (4) «Open the browser» (or (5) Cancel).
+
+If the manifest signature is on, WebSnex now asks for the certificate password. If packet copy is on, Windows asks to confirm administrator rights for pktmon.
+
+### 4.4 The session window and the forensic browser
+
+Before opening the page WebSnex checks the time with NTP, records the public exit IP and surveys the site (DNS, whois, traceroute). Then two windows open: the forensic browser and, beside it, the session control window.
+
+![The session window](../img/en/17_sessione_avviata.png)
+
+At the top, the current case, clearly visible, with place and operator. Then:
+
+- (1) The session state: *in progress*, *closing…*, *sealed*.
+- (2) Captured evidence, (3) HTTP requests, (4) Duration: the session counters.
+- (5) Address and (6) «Open»: open another address in the forensic browser (Enter works too). You can also browse directly in the browser.
+- (7) «Visible snapshot», (8) «Full-page snapshot», (9) «Page source»: capture the corresponding evidence of the open page.
+- (10) «Note» with the text written in (11): an operator note in the audit log (Enter works too).
+- (12) «Acquire the page's video»: captures the video in the page (original file when possible, otherwise a recording).
+- (13) «Close and seal the session» and (14) «Open folder» (the session folder).
+- (15) Audit log: the session's operations as they happen. The Always on top switch keeps the window above the others.
+
+![The forensic browser on www.bbc.com](../img/en/18_browser_bbc.png)
+
+The forensic browser is a normal Firefox with an isolated profile. On opening, the site shows the cookie consent request: the operator decides how to answer, as any user would (in the example the choice is "I do not agree"). Every page loaded is recorded with its source and hash.
+
+![The page ready for capture](../img/en/18b_browser_bbc_pronto.png)
+
+### 4.5 Full-page screenshot
+
+![Full-page capture in progress](../img/en/19_pagina_intera_in_corso.png)
+
+Press (1) «Full-page snapshot». The red warning (2) appears: the page scrolls by itself to the bottom and is put together into a single image. Do not use the browser until it is finished. With infinitely scrolling pages (social networks) only the content already loaded is captured: first scroll the page as far as needed.
+
+![Screenshot captured](../img/en/20_pagina_intera_fatta.png)
+
+When the capture ends the counter (1) goes up and the log (2) shows the file `screenshots/…_pagina.png` with its SHA-256 hash.
+
+### 4.6 Closing and sealing the session
+
+Press «Close and seal the session». WebSnex closes the browser, writes the manifest with the hash of every file of the session, requests the timestamp (and the signature, if on), verifies everything and records the closing in the log.
+
+![Session sealed](../img/en/21_sessione_sigillata.png)
+
+The state (1) becomes *sealed*. (2) «PDF report» creates the case PDF report, (3) «Open folder» opens the session folder; the log (4) shows the result of the timestamp and of the seal. The session window can now be closed.
+
+### 4.7 Checking and viewing the case
+
+![The case in the Cases page](../img/en/22_casi_aperto.png)
+
+In the Cases page select the case in the list (1): on the right (2) its details. The commands:
+
+- (3) «New case».
+- (4) «Open and continue the case»: the case becomes the current case, to add more sessions.
+- (5) «View (read-only)»: sessions, evidence and logs of the case, without being able to change them.
+- (6) «Open folder»: the case folder.
+- (7) «Check the case logs»: recomputes the audit log chain, the manifest of every session and, if present, the seal.
+- (8) «Verify the seal»: for a sealed case, checks every file again against `seal.json`.
+- (9) «Missing timestamp»: requests the timestamp for closed sessions that did not get one (TSA unreachable at closing).
+- (10) «Archive (zip + hash)…» and (11) «Export (zip + hash)…»: for sealed cases (sections 4.9 and 6).
+- (12) «Delete the case…»: permanently deletes an open case; the deletion stays recorded in the case register.
+- (13) «Close and seal the case…».
+
+![Logs checked](../img/en/23_registri_controllati.png)
+
+After (1) «Check the case logs» the bar (2) shows the result: green if everything is intact. A click on the bar opens the details of the check.
+
+![Read-only view](../img/en/24_consultazione.png)
+
+«View (read-only)» opens the case in a separate window: (1) the sessions, the case details and the audit log; (2) the content of the chosen item, with time, type and file; (3) the details of the chosen file (path, size, recorded hash, log event) and below it the preview, with the result of the hash check. (4) «Open a copy with the default program» opens a copy of the file (the original is never touched); (5) «Check the log» recomputes the audit log chain.
+
+### 4.8 Closing and sealing the case
+
+When the captures are finished, select the case and press «Close and seal the case…».
+
+![Seal confirmation](../img/en/25_conferma_sigillo.png)
+
+The confirmation window explains what happens: WebSnex verifies the audit log and the hashes of all sessions, creates the final PDF reports in the `reports` folder (one for the case and one per session), writes `seal.json` with the hash of every file and records the seal in the log. Then the files become read-only and the case no longer accepts sessions. Press (1) Seal the case (or (2) Cancel to cancel).
+
+![Case sealed](../img/en/26_caso_sigillato.png)
+
+The case appears as *SEALED* in the list (1), with its details (2). Now (3) «Verify the seal» and (4) «Archive (zip + hash)…» are active; the status line (5) shows the hash of `seal.json` and the reports folder.
+
+![Seal verification](../img/en/27_verifica_sigillo.png)
+
+«Verify the seal» checks every file of the case against `seal.json` again and shows the result.
+
+### 4.9 Archiving the case
+
+Select the sealed case and press «Archive (zip + hash)…».
+
+![Archive confirmation](../img/en/28_conferma_archivio.png)
+
+The case is verified (seal and hashes), compressed into a zip, read back file by file against `seal.json` and moved into the case archive (`cases\_archivio`) with its SHA-256 hash and a card with the basic information. Press (1) Archive.
+
+![Case archived](../img/en/29_archiviato.png)
+
+The status line (1) shows the zip created and its hash. The case disappears from the list of open and sealed cases.
+
+![The Archive filter](../img/en/30_archivio.png)
+
+With filter (1) Archive the list (2) shows the archived cases and (3) their details. From here: (4) «View (read-only)» opens a copy extracted from the verified zip, (5) «Verify the zip» checks the archive again, (6) «Export (zip + hash)…» copies the zip to a folder of your choice (for example a medium to hand over) with its hash and a PDF attestation.
+
+The demo capture is complete.
+
+## 5. What is in the case folder
+
+```
+cases\
+  DEMO-001-2026\                    the case
+    case.json                       case details
+    audit.jsonl                     hash-chained audit log
+    20261213-191521\                a session (opening date and time)
+      screenshots\                  screenshots (…_visibile.png, …_pagina.png)
+      html\                         page sources (DOM)
+      network\                      HTTP log, DNS, whois, traceroute (pcapng and HAR when on)
+      downloads\                    downloaded files
+      video\                        session video, when on
+      manifest.json                 hashes of all session files
+      manifest.json.sha256
+      manifest.json.tsr             RFC 3161 timestamp
+      manifest.json.p7s             operator signature, when on
+    reports\                        final PDF reports (case and sessions), with .sha256
+    seal.json, seal.json.sha256     case seal
+  _archivio\DEMO-001-2026\          after archiving: zip, hash and card
+  _registro-casi.jsonl              register of deletions, archivings, exports
+```
+
+Every line of `audit.jsonl` holds UTC and local time, session, operator, PC name, Windows user, a readable description of the operation and the hash of the previous line. The PDF reports contain the case details, operator, configuration used, network surveys, the list of evidence with hashes, the full audit log and the result of timestamp and signature.
+
+## 6. Good practice and common problems
+
+- **Firefox ESR**: for repeatable captures download Firefox ESR from the Components tab: the version stays fixed and is recorded in the log.
+- **PC time**: if the *TIME* light is yellow or red, correct the Windows clock before capturing.
+- **Banners and sign-in requests**: answer in the forensic browser as a user would; the choices made remain in the HTTP log and in the sources.
+- **Infinitely scrolling pages**: before the full-page screenshot, scroll the page as far as needed.
+- **TSA unreachable**: the session closes anyway; request the timestamp later with «Missing timestamp».
+- **Language**: it can be changed only with the forensic browser closed.
+- **Export**: to hand over a case use «Export (zip + hash)…»: the zip comes with its hash and a PDF attestation.
+- **Portability**: copy the whole program folder; cases follow the folder set in Destination.
