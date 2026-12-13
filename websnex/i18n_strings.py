@@ -13378,4 +13378,14 @@ STRINGS = {
         'αντιγραφή…',
         'po kopjoj…',
     ),
+    'La cartella di WebSnex contiene spazi e il disco non ha i nomi brevi: sposta WebSnex in una cartella senza spazi e riprova. ({path})': (
+        'The WebSnex folder contains spaces and the drive has no short names: move WebSnex to a folder without spaces and try again. ({path})',
+        'Der WebSnex-Ordner enthält Leerzeichen und das Laufwerk hat keine Kurznamen: verschieben Sie WebSnex in einen Ordner ohne Leerzeichen und versuchen Sie es erneut. ({path})',
+        "Le dossier de WebSnex contient des espaces et le disque n'a pas de noms courts : déplacez WebSnex dans un dossier sans espaces et réessayez. ({path})",
+        'La carpeta de WebSnex contiene espacios y el disco no tiene nombres cortos: mueva WebSnex a una carpeta sin espacios y vuelva a intentarlo. ({path})',
+        'De WebSnex-map bevat spaties en de schijf heeft geen korte namen: verplaats WebSnex naar een map zonder spaties en probeer het opnieuw. ({path})',
+        'Folder WebSnex zawiera spacje, a dysk nie ma krótkich nazw: przenieś WebSnex do folderu bez spacji i spróbuj ponownie. ({path})',
+        'Ο φάκελος του WebSnex περιέχει κενά και ο δίσκος δεν έχει σύντομα ονόματα: μετακινήστε το WebSnex σε φάκελο χωρίς κενά και δοκιμάστε ξανά. ({path})',
+        'Dosja e WebSnex përmban hapësira dhe disku nuk ka emra të shkurtër: zhvendoseni WebSnex në një dosje pa hapësira dhe provoni përsëri. ({path})',
+    ),
 }

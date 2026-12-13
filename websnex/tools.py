@@ -70,6 +70,21 @@ def latest_esr() -> str:
     return data.get("FIREFOX_ESR_NEXT") or data["FIREFOX_ESR"]
 
 
+def _no_spaces(path: str) -> str:
+    """Il percorso senza spazi (nome breve 8.3 di Windows), per le opzioni degli installer che non accettano
+    virgolette. Se il disco non ha i nomi brevi si ferma: meglio un errore che un'installazione nel sistema."""
+    if " " not in path:
+        return path
+    import ctypes
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+    short = buf.value if 0 < n < len(buf) else ""
+    if not short or " " in short:
+        raise RuntimeError(tr("La cartella di WebSnex contiene spazi e il disco non ha i nomi brevi: sposta WebSnex "
+                              "in una cartella senza spazi e riprova. ({path})", path=path))
+    return short
+
+
 def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "it") -> dict:
     """Scarica, verifica ed estrae Firefox ESR in tools/firefox. progress(fase, fatti, totale)."""
     if sys.platform != "win32":
@@ -105,7 +120,11 @@ def install_firefox_esr(progress: Callable[[str, int, int], None], lang: str = "
     progress(tr("estraggo i file"), 0, 0)
     staging = os.path.join(WORK_DIR, "firefox-extract")
     shutil.rmtree(staging, ignore_errors=True)
-    subprocess.run([installer, f"/ExtractDir={staging}"], check=True, timeout=600)
+    os.makedirs(staging, exist_ok=True)
+    target = _no_spaces(staging)
+    # la riga di comando si scrive a mano: con un percorso tra virgolette l'installer non riconosce /ExtractDir
+    # e installerebbe Firefox nel sistema invece di estrarlo
+    subprocess.run(f'"{installer}" /ExtractDir={target}', check=True, timeout=600)
     core = os.path.join(staging, "core")
     if not os.path.isfile(os.path.join(core, "firefox.exe")):
         raise RuntimeError(tr("L'installer non ha estratto firefox.exe."))
@@ -200,7 +219,7 @@ def install_wireshark(progress: Callable[[str, int, int], None]) -> dict:
     progress(tr("estraggo i file"), 0, 0)
     staging = os.path.join(WORK_DIR, "wireshark-extract")
     shutil.rmtree(staging, ignore_errors=True)
-    r = subprocess.run(["msiexec", "/a", package, "/qn", f"TARGETDIR={staging}"], timeout=900, **_NO_WINDOW)
+    r = subprocess.run(f'msiexec /a "{package}" /qn TARGETDIR="{staging}"', timeout=900, **_NO_WINDOW)
     root = next((d for d, _s, names in os.walk(staging) if "Wireshark.exe" in names), "")
     if r.returncode != 0 or not root:
         raise RuntimeError(tr("Estrazione del pacchetto non riuscita (msiexec {returncode}).", returncode=r.returncode))
