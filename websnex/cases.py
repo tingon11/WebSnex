@@ -11,7 +11,8 @@ Sigillo del caso (seal_case):
        marca temporale RFC 3161 e firma CMS del manifest se presenti)
     2. report finali in reports/: uno del caso con tutte le sessioni e uno per sessione (PDF e HTML)
     3. seal.json: l'impronta SHA-256 di ogni file del caso (report compresi), l'ultima impronta del registro
-       di audit e l'esito delle verifiche; seal.json.sha256 accanto
+       di audit e l'esito delle verifiche; seal.json.sha256 accanto e, se la marca temporale e' attiva,
+       seal.json.tsr (marca RFC 3161 su seal.json: data certa del sigillo, verificabile anche senza rete)
     4. ultima riga del registro di audit: "caso_sigillato", con l'impronta di seal.json
     5. tutti i file del caso diventano di sola lettura
 
@@ -34,6 +35,7 @@ from .settings import CASE_FIELDS, Settings
 from .i18n import tr
 
 SEAL_FILE = "seal.json"
+SEAL_SIDE_FILES = (SEAL_FILE + ".sha256", SEAL_FILE + ".tsr")   # accanto a seal.json, non elencati al suo interno
 AUDIT_FILE = "audit.jsonl"
 CASE_FILE = "case.json"
 REPORTS_DIR = "reports"
@@ -354,7 +356,7 @@ def _case_files(case_root: str) -> list[str]:
         dirs.sort()
         for n in sorted(names):
             rel = os.path.relpath(os.path.join(root, n), case_root).replace(os.sep, "/")
-            if rel in (SEAL_FILE, SEAL_FILE + ".sha256", AUDIT_FILE):
+            if rel in (SEAL_FILE, AUDIT_FILE) + SEAL_SIDE_FILES:
                 continue
             out.append(rel)
     return out
@@ -457,12 +459,34 @@ def seal_case(case_root: str, settings: Settings, progress: Callable[[str], None
     with open(seal_path + ".sha256", "w", encoding="utf-8") as f:
         f.write(f"{digest}  {SEAL_FILE}\n")
 
+    # 3b. marca temporale RFC 3161 su seal.json: copre report, registro fino al sigillo e impronta di ogni file
+    seal_ts: dict = {}
+    if settings.tsa_enabled and pki.available()[0]:
+        progress(tr("chiedo la marca temporale di seal.json…"))
+        try:
+            r, attempts = pki.timestamp_any(seal_path, pki.tsa_list(settings.tsa_url, settings.tsa_fallback),
+                                            log=progress)
+            seal_ts = {"file": SEAL_FILE + pki.TSR_SUFFIX, "tsa_url": r.get("tsa_url", ""),
+                       "tsr_sha256": r["tsr_sha256"], "gen_time_utc": r["gen_time_utc"],
+                       "gen_time_local": r["gen_time_local"], "serial": r["serial"],
+                       "tsa": (r.get("tsa_certificate") or {}).get("subject_cn") or r.get("tsa_name", ""),
+                       "attempts": attempts if len(attempts) > 1 else []}
+        except pki.PkiError as e:
+            seal_ts = {"error": str(e), "attempts": getattr(e, "attempts", [])}
+            progress(tr("marca temporale di seal.json non ottenuta: {e}", e=e))
+
     # 4. ultima riga del registro (seal.json esiste gia': nessuno potra' piu' riaprire il registro)
     log = custody.Custody(audit_path, chained=settings.hash_chain, allow_sealed=True)
     try:
         log.common = {"session": "", "operator": operator}
-        last = log.add("caso_sigillato", descr=tr("caso sigillato: {n_files} file, seal.json sha256 {x}…", n_files=len(files), x=digest[:16]),
-                       seal_file=SEAL_FILE, seal_sha256=digest, files=len(files), audit_head=seal["audit_head"])
+        descr = tr("caso sigillato: {n_files} file, seal.json sha256 {x}…", n_files=len(files), x=digest[:16])
+        if seal_ts.get("gen_time_utc"):
+            descr += tr(" · marca temporale di seal.json: {gen_time_utc} (TSA {tsa})", gen_time_utc=seal_ts["gen_time_utc"],
+                        tsa=seal_ts["tsa"])
+        elif seal_ts.get("error"):
+            descr += tr(" · marca temporale di seal.json non ottenuta: {e}", e=seal_ts["error"])
+        last = log.add("caso_sigillato", descr=descr, seal_file=SEAL_FILE, seal_sha256=digest, files=len(files),
+                       audit_head=seal["audit_head"], **({"seal_timestamp": seal_ts} if seal_ts else {}))
     finally:
         log.close()
 
@@ -471,6 +495,7 @@ def seal_case(case_root: str, settings: Settings, progress: Callable[[str], None
     _make_read_only(case_root)
     seal["seal_sha256"] = digest
     seal["final_audit_hash"] = last.get("hash", "")
+    seal["seal_timestamp"] = seal_ts
     progress(tr("caso sigillato"))
     return seal
 
@@ -535,6 +560,27 @@ def verify_seal(case_root: str, progress: Callable[[str], None] = lambda _t: Non
         if i > 0 and audit[i - 1].get("hash", "") != seal.get("audit_head", ""):
             ok = False
             out.append(tr("l'ultima impronta del registro prima del sigillo non coincide"))
+    # marca temporale di seal.json (casi sigillati da WebSnex 1.0.2 con la marca attiva)
+    noted = (audit[sealed_rows[-1]].get("seal_timestamp") or {}) if sealed_rows else {}
+    kind = tr("marca temporale di seal.json")
+    if os.path.isfile(seal_path + pki.TSR_SUFFIX):
+        progress(tr("verifico {kind}…", kind=kind))
+        r = pki.verify_timestamp(seal_path)
+        if r.get("ok") is False:
+            ok = False
+        elif noted.get("tsr_sha256") and noted["tsr_sha256"] != r.get("tsr_sha256"):
+            ok = False
+            out.append(tr("{kind}: il file .tsr NON è quello annotato nel registro", kind=kind))
+        out.append(pki.describe_check(kind, r))
+        anchor = pki.describe_anchor(kind, r)
+        if anchor:
+            out.append(anchor)
+    elif noted.get("tsr_sha256"):
+        ok = False
+        out.append(tr("{kind} MANCANTE (era presente al sigillo)", kind=kind))
+    else:
+        out.append(tr("seal.json senza marca temporale (TSA non attiva o non raggiungibile al sigillo, o caso "
+                      "sigillato con una versione precedente): data del sigillo non certificata da terzi"))
     listed = {f["file"]: f for f in seal.get("files", [])}
     changed, missing = [], []
     for n, (rel, item) in enumerate(listed.items(), 1):
@@ -713,9 +759,14 @@ def verify_received(path: str, work_dir: str, progress: Callable[[str], None] = 
         if extra:
             out += ["", tr("⚠ file delle sessioni non elencati nel manifest della sessione (coperti dal solo "
                            "sigillo del caso, non da firma e marca temporale):")] + [f"   {x}" for x in extra]
-        out += ["", tr("Limiti: senza rete non si controlla la revoca dei certificati (CRL/OCSP); seal.json, i "
-                       "report e il registro di audit sono protetti da impronte e catena di hash, mentre firma e "
-                       "marca temporale coprono il manifest di ogni sessione.")]
+        if os.path.isfile(os.path.join(case_root, SEAL_FILE + pki.TSR_SUFFIX)):
+            out += ["", tr("Limiti: senza rete non si controlla la revoca dei certificati (CRL/OCSP). La marca "
+                           "temporale di seal.json copre report, registro di audit fino al sigillo e impronta di "
+                           "ogni file; firma e marca temporale dei manifest coprono le prove di ogni sessione.")]
+        else:
+            out += ["", tr("Limiti: senza rete non si controlla la revoca dei certificati (CRL/OCSP); seal.json, i "
+                           "report e il registro di audit sono protetti da impronte e catena di hash, mentre firma e "
+                           "marca temporale coprono il manifest di ogni sessione.")]
         return ok, out
     finally:
         if tmp:
@@ -862,7 +913,7 @@ def _check_zip(zip_path: str, progress: Callable[[str], None] = lambda _t: None)
         for must in (AUDIT_FILE, SEAL_FILE, SEAL_FILE + ".sha256"):
             if must not in present:
                 problems.append(tr("MANCANTE nell'archivio: {must}", must=must))
-        extra = present - set(listed) - {AUDIT_FILE, SEAL_FILE, SEAL_FILE + ".sha256"}
+        extra = present - set(listed) - {AUDIT_FILE, SEAL_FILE, *SEAL_SIDE_FILES}
         problems += [tr("IN PIU' nell'archivio: {x}", x=x) for x in sorted(extra)]
     return problems
 

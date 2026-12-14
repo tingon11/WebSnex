@@ -330,6 +330,8 @@ Wenn die Sicherungen abgeschlossen sind, wählen Sie den Fall und drücken Sie [
 
 Das Bestätigungsfenster erklärt, was geschieht: WebSnex prüft das Audit-Protokoll und die Hashwerte aller Sitzungen, erstellt im Ordner `reports` die endgültigen PDF-Berichte (einen für den Fall und einen je Sitzung), schreibt `seal.json` mit dem Hashwert jeder Datei und vermerkt das Siegel im Protokoll. Danach sind die Dateien schreibgeschützt und der Fall nimmt keine Sitzungen mehr an. Drücken Sie (1) [[=Sigilla il caso]] (oder (2) [[=Annulla]] zum Abbrechen).
 
+Mit aktiviertem Zeitstempel (Reiter [[=Tempo e firma]]) fordert WebSnex auch einen RFC-3161-Zeitstempel für `seal.json` an (`seal.json.tsr`): Das Datum der Versiegelung und damit Berichte, Audit-Protokoll und Hashwert jeder Datei werden von der TSA bestätigt und lassen sich auch ohne Netzwerk prüfen. Antwortet keine TSA, wird der Fall trotzdem versiegelt und das Protokoll vermerkt es.
+
 ![Fall versiegelt]({IMG}/26_caso_sigillato.png)
 
 Der Fall erscheint in der Liste (1) als *VERSIEGELT*, mit seinen Details (2). Jetzt sind (3) [[Verifica il sigillo]] und (4) [[▣  Archivia (zip + hash)…]] aktiv; die Statuszeile (5) zeigt den Hashwert von `seal.json` und den Berichtsordner.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             Zeitstempel RFC 3161
       manifest.json.p7s             Signatur des Bedieners, falls aktiv
     reports\                        endgültige PDF-Berichte (Fall und Sitzungen), mit .sha256
-    seal.json, seal.json.sha256     Siegel des Falls
+    seal.json, .sha256, .tsr        Siegel des Falls
   _archivio\DEMO-001-2026\          nach der Archivierung: ZIP, Hashwert und Datenblatt
   _registro-casi.jsonl              Register der Löschungen, Archivierungen, Exporte
 ```

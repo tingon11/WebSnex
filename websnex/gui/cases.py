@@ -1023,7 +1023,7 @@ class CaseViewer(ctk.CTkToplevel):
     def _case_items(self) -> list[dict]:
         items = [{"seq": "", "time": "", "kind": tr("Riepilogo"), "what": tr("Dati del caso"), "tag": "event",
                   "text": self._case_text(), "row": None}]
-        for name in ("case.json", cases.SEAL_FILE, cases.SEAL_FILE + ".sha256", cases.AUDIT_FILE):
+        for name in ("case.json", cases.SEAL_FILE, *cases.SEAL_SIDE_FILES, cases.AUDIT_FILE):
             p = os.path.join(self.root_dir, name)
             if os.path.isfile(p):
                 items.append({"seq": "", "time": "", "kind": tr("File del caso"), "what": name, "tag": "file", "path": p,

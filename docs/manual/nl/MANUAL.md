@@ -330,6 +330,8 @@ Als de vastleggingen klaar zijn, selecteert u de zaak en klikt u op «Zaak sluit
 
 Het bevestigingsvenster legt uit wat er gebeurt: WebSnex controleert het auditlogboek en de vingerafdrukken van alle sessies, maakt in de map `reports` de definitieve pdf-rapporten (een voor de zaak en een per sessie), schrijft `seal.json` met de vingerafdruk van elk bestand en noteert de verzegeling in het logboek. Daarna worden de bestanden alleen-lezen en accepteert de zaak geen sessies meer. Klik op (1) Zaak verzegelen (of (2) Annuleren om te annuleren).
 
+Met het tijdstempel ingeschakeld (tabblad Tijd en handtekening) vraagt WebSnex ook een RFC 3161-tijdstempel op `seal.json` aan (`seal.json.tsr`): de datum van de verzegeling, en daarmee de rapporten, het auditlogboek en de vingerafdruk van elk bestand, wordt door de TSA gecertificeerd en is ook zonder netwerk te controleren. Als geen TSA antwoordt, wordt de zaak toch verzegeld en vermeldt het logboek dat.
+
 ![Zaak verzegeld](../img/nl/26_caso_sigillato.png)
 
 De zaak staat als VERZEGELD in de lijst (1), met de details (2). De knoppen (3) «Zegel controleren» en (4) «Archiveren (zip + hash)…» zijn nu actief; de statusregel (5) toont de vingerafdruk van `seal.json` en de map met rapporten.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             tijdstempel RFC 3161
       manifest.json.p7s             handtekening van de operator, indien ingeschakeld
     reports\                        definitieve pdf-rapporten (zaak en sessies), met .sha256
-    seal.json, seal.json.sha256     verzegeling van de zaak
+    seal.json, .sha256, .tsr        verzegeling van de zaak
   _archivio\DEMO-001-2026\          na archivering: zip, vingerafdruk en fiche
   _registro-casi.jsonl              register van verwijderingen, archiveringen, exports
 ```

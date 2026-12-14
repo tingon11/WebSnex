@@ -330,6 +330,8 @@ Quando le acquisizioni sono finite, seleziona il caso e premi «Chiudi e sigilla
 
 La finestra di conferma spiega che cosa succede: WebSnex verifica il registro di audit e le impronte di tutte le sessioni, crea nella cartella `reports` i report PDF finali (uno del caso e uno per sessione), scrive `seal.json` con l'impronta di ogni file e annota il sigillo nel registro. Poi i file diventano di sola lettura e il caso non accetta più sessioni. Premi (1) Sigilla il caso (oppure (2) Annulla).
 
+Con la marca temporale attiva (scheda Tempo e firma), WebSnex chiede anche una marca RFC 3161 su `seal.json` (`seal.json.tsr`): la data del sigillo, e con essa report, registro di audit e impronta di ogni file, è certificata dalla TSA e si verifica anche senza rete. Se nessuna TSA risponde, il caso si sigilla comunque e il registro lo annota.
+
 ![Caso sigillato](../img/it/26_caso_sigillato.png)
 
 Il caso compare come *SIGILLATO* nell'elenco (1), con i dettagli (2). Ora sono attivi (3) «Verifica il sigillo» e (4) «Archivia (zip + hash)…»; la riga di stato (5) riporta l'impronta di `seal.json` e la cartella dei report.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             marca temporale RFC 3161
       manifest.json.p7s             firma dell'operatore, se attiva
     reports\                        report PDF finali (caso e sessioni), con .sha256
-    seal.json, seal.json.sha256     sigillo del caso
+    seal.json, .sha256, .tsr        sigillo del caso
   _archivio\DEMO-001-2026\          dopo l'archiviazione: zip, impronta e scheda
   _registro-casi.jsonl              registro di eliminazioni, archiviazioni, esportazioni
 ```

@@ -330,6 +330,8 @@ Po zakończeniu zabezpieczeń zaznacz sprawę i naciśnij «Zamknij i zapieczęt
 
 Okno potwierdzenia wyjaśnia, co się stanie: WebSnex sprawdza dziennik audytu i skróty wszystkich sesji, tworzy w folderze `reports` ostateczne raporty PDF (jeden dla sprawy i po jednym dla każdej sesji), zapisuje `seal.json` ze skrótem każdego pliku i odnotowuje pieczęć w dzienniku. Następnie pliki stają się tylko do odczytu, a sprawa nie przyjmuje już sesji. Naciśnij (1) Zapieczętuj sprawę (lub (2) Anuluj, aby anulować).
 
+Przy włączonym znaczniku czasu (karta Czas i podpis) WebSnex żąda też znacznika czasu RFC 3161 dla `seal.json` (`seal.json.tsr`): data zapieczętowania, a wraz z nią raporty, dziennik audytu i skrót każdego pliku, jest poświadczona przez TSA i weryfikowalna także bez sieci. Jeśli żadna TSA nie odpowie, sprawa i tak zostaje zapieczętowana, a dziennik to odnotowuje.
+
 ![Sprawa zapieczętowana](../img/pl/26_caso_sigillato.png)
 
 Sprawa jest widoczna jako ZAPIECZĘTOWANA na liście (1), ze szczegółami (2). Przyciski (3) «Zweryfikuj pieczęć» i (4) «Archiwizuj (zip + skrót)…» są teraz aktywne; wiersz stanu (5) podaje skrót `seal.json` i folder raportów.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             znacznik czasu RFC 3161
       manifest.json.p7s             podpis operatora, jeśli włączony
     reports\                        ostateczne raporty PDF (sprawa i sesje), z .sha256
-    seal.json, seal.json.sha256     pieczęć sprawy
+    seal.json, .sha256, .tsr        pieczęć sprawy
   _archivio\DEMO-001-2026\          po archiwizacji: zip, skrót i karta
   _registro-casi.jsonl              rejestr usunięć, archiwizacji, eksportów
 ```

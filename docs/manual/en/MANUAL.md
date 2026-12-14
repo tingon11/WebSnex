@@ -330,6 +330,8 @@ When the captures are finished, select the case and press «Close and seal the c
 
 The confirmation window explains what happens: WebSnex verifies the audit log and the hashes of all sessions, creates the final PDF reports in the `reports` folder (one for the case and one per session), writes `seal.json` with the hash of every file and records the seal in the log. Then the files become read-only and the case no longer accepts sessions. Press (1) Seal the case (or (2) Cancel to cancel).
 
+With the timestamp turned on (Time and signature tab), WebSnex also requests an RFC 3161 timestamp on `seal.json` (`seal.json.tsr`): the seal date, and with it the reports, the audit log and the hash of every file, is certified by the TSA and can be verified without network. If no TSA answers, the case is sealed anyway and the log records it.
+
 ![Case sealed](../img/en/26_caso_sigillato.png)
 
 The case appears as *SEALED* in the list (1), with its details (2). Now (3) «Verify the seal» and (4) «Archive (zip + hash)…» are active; the status line (5) shows the hash of `seal.json` and the reports folder.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             RFC 3161 timestamp
       manifest.json.p7s             operator signature, when on
     reports\                        final PDF reports (case and sessions), with .sha256
-    seal.json, seal.json.sha256     case seal
+    seal.json, .sha256, .tsr        case seal
   _archivio\DEMO-001-2026\          after archiving: zip, hash and card
   _registro-casi.jsonl              register of deletions, archivings, exports
 ```

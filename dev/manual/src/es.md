@@ -330,6 +330,8 @@ Cuando las adquisiciones han terminado, seleccione el caso y pulse [[⛓  Chiudi
 
 La ventana de confirmación explica lo que ocurre: WebSnex verifica el registro de auditoría y las huellas de todas las sesiones, crea en la carpeta `reports` los informes PDF definitivos (uno del caso y uno por sesión), escribe `seal.json` con la huella de cada archivo y anota el precinto en el registro. Después los archivos pasan a solo lectura y el caso ya no acepta sesiones. Pulse (1) [[=Sigilla il caso]] (o (2) [[=Annulla]] para cancelar).
 
+Con el sello de tiempo activado (pestaña [[=Tempo e firma]]), WebSnex solicita también un sello de tiempo RFC 3161 sobre `seal.json` (`seal.json.tsr`): la fecha del sellado, y con ella los informes, el registro de auditoría y la huella de cada archivo, queda certificada por la TSA y se verifica incluso sin red. Si ninguna TSA responde, el caso se sella igualmente y el registro lo anota.
+
 ![Caso precintado]({IMG}/26_caso_sigillato.png)
 
 El caso aparece como [[=■ SIGILLATO]] en la lista (1), con sus detalles (2). Los botones (3) [[Verifica il sigillo]] y (4) [[▣  Archivia (zip + hash)…]] ya están activos; la línea de estado (5) indica la huella de `seal.json` y la carpeta de los informes.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             sello de tiempo RFC 3161
       manifest.json.p7s             firma del operador, si está activada
     reports\                        informes PDF definitivos (caso y sesiones), con .sha256
-    seal.json, seal.json.sha256     precinto del caso
+    seal.json, .sha256, .tsr        precinto del caso
   _archivio\DEMO-001-2026\          tras archivar: zip, huella y ficha
   _registro-casi.jsonl              registro de borrados, archivos, exportaciones
 ```

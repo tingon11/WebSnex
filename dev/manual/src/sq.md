@@ -330,6 +330,8 @@ Kur marrjet të kenë përfunduar, zgjidhni çështjen dhe shtypni [[⛓  Chiudi
 
 Dritarja e konfirmimit shpjegon çfarë ndodh: WebSnex verifikon regjistrin e auditimit dhe gjurmët e të gjitha seancave, krijon në dosjen `reports` raportet PDF përfundimtare (një për çështjen dhe një për çdo seancë), shkruan `seal.json` me gjurmën e çdo skedari dhe shënon vulosjen në regjistër. Pastaj skedarët bëhen vetëm për lexim dhe çështja nuk pranon më seanca. Shtypni (1) [[=Sigilla il caso]] (ose (2) [[=Annulla]] për ta anuluar).
 
+Me vulën kohore aktive (skeda [[=Tempo e firma]]), WebSnex kërkon edhe një vulë kohore RFC 3161 për `seal.json` (`seal.json.tsr`): data e vulosjes, dhe bashkë me të raportet, regjistri i auditimit dhe gjurma e çdo skedari, certifikohet nga TSA dhe verifikohet edhe pa rrjet. Nëse asnjë TSA nuk përgjigjet, çështja vuloset gjithsesi dhe regjistri e shënon.
+
 ![Çështja u vulos]({IMG}/26_caso_sigillato.png)
 
 Çështja shfaqet si [[=■ SIGILLATO]] në listën (1), me detajet (2). Butonat (3) [[Verifica il sigillo]] dhe (4) [[▣  Archivia (zip + hash)…]] tani janë aktivë; rreshti i gjendjes (5) tregon gjurmën e `seal.json` dhe dosjen e raporteve.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             vula kohore RFC 3161
       manifest.json.p7s             nënshkrimi i operatorit, nëse aktivizohet
     reports\                        raportet PDF përfundimtare (çështja dhe seancat), me .sha256
-    seal.json, seal.json.sha256     vula e çështjes
+    seal.json, .sha256, .tsr        vula e çështjes
   _archivio\DEMO-001-2026\          pas arkivimit: zip, gjurma dhe fleta
   _registro-casi.jsonl              regjistri i fshirjeve, arkivimeve, eksportimeve
 ```

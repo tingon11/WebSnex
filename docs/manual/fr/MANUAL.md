@@ -330,6 +330,8 @@ Lorsque les acquisitions sont terminées, sélectionnez le dossier et appuyez su
 
 La fenêtre de confirmation explique ce qui se passe : WebSnex vérifie le journal d'audit et les empreintes de toutes les sessions, crée dans le dossier `reports` les rapports PDF définitifs (un pour le dossier et un par session), écrit `seal.json` avec l'empreinte de chaque fichier et consigne le scellé dans le journal. Les fichiers passent ensuite en lecture seule et le dossier n'accepte plus de sessions. Appuyez sur (1) Sceller le dossier (ou (2) Annuler pour annuler).
 
+Avec l'horodatage activé (onglet Heure et signature), WebSnex demande aussi un horodatage RFC 3161 sur `seal.json` (`seal.json.tsr`) : la date du scellé, et avec elle les rapports, le journal d'audit et l'empreinte de chaque fichier, est certifiée par la TSA et se vérifie même sans réseau. Si aucune TSA ne répond, le dossier est scellé quand même et le journal le consigne.
+
 ![Dossier scellé](../img/fr/26_caso_sigillato.png)
 
 Le dossier apparaît comme SCELLÉ dans la liste (1), avec ses détails (2). Les boutons (3) «Vérifier le scellé» et (4) «Archiver (zip + empreinte)…» sont maintenant actifs ; la ligne d'état (5) indique l'empreinte de `seal.json` et le dossier des rapports.
@@ -374,7 +376,7 @@ cases\
       manifest.json.tsr             horodatage RFC 3161
       manifest.json.p7s             signature de l'opérateur, si activée
     reports\                        rapports PDF définitifs (dossier et sessions), avec .sha256
-    seal.json, seal.json.sha256     scellé du dossier
+    seal.json, .sha256, .tsr        scellé du dossier
   _archivio\DEMO-001-2026\          après l'archivage : zip, empreinte et fiche
   _registro-casi.jsonl              registre des suppressions, archivages, exportations
 ```
