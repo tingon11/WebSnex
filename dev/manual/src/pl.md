@@ -13,7 +13,8 @@ Instrukcja opisuje każdy ekran i każde ustawienie, a następnie krok po kroku 
 3. [Konfiguracja](#3-konfiguracja)
 4. [Pełny przykład: zabezpieczenie www.bbc.com](#4-pełny-przykład-zabezpieczenie-wwwbbccom)
 5. [Zawartość folderu sprawy](#5-zawartość-folderu-sprawy)
-6. [Dobre praktyki i częste problemy](#6-dobre-praktyki-i-częste-problemy)
+6. [Co WebSnex robi na stronie](#6-co-websnex-robi-na-stronie)
+7. [Dobre praktyki i częste problemy](#7-dobre-praktyki-i-częste-problemy)
 
 ## 1. Pierwsze uruchomienie: język i zastrzeżenia
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             znacznik czasu RFC 3161
       manifest.json.p7s             podpis operatora, jeśli włączony
+      tool-actions.jsonl            działania WebSnex w przeglądarce (polecenia, skrypty, czasy)
     reports\                        ostateczne raporty PDF (sprawa i sesje), z .sha256
     seal.json, .sha256, .tsr        pieczęć sprawy
   _archivio\DEMO-001-2026\          po archiwizacji: zip, skrót i karta
@@ -387,7 +389,48 @@ Schemat podsumowuje, jak chronione są dowody, od pozyskania do weryfikacji prze
 
 ![Jak WebSnex chroni dowody]({IMG}/31_schema_protezione.png)
 
-## 6. Dobre praktyki i częste problemy
+## 6. Co WebSnex robi na stronie
+
+Dowód internetowy jest wiarygodny, jeśli da się odróżnić to, co było na stronie, od tego, co zrobiło narzędzie. WebSnex dokumentuje to na trzy sposoby: ta sekcja wymienia wszystko, co robi; każda sesja zawiera `tool-actions.jsonl` z każdym poleceniem wysłanym do przeglądarki (czas z dokładnością do milisekundy, karta, działanie, skrót SHA-256 i pełny tekst każdego skryptu uruchomionego na stronie); w HAR każde żądanie mówi, skąd pochodzi. Plik trafia do manifestu sesji, jest więc podpisany i opatrzony znacznikiem czasu razem z innymi dowodami, a raport sesji podsumowuje go w rozdziale „Ślad narzędzia”.
+
+**Na odwiedzanej stronie**
+
+| Działanie | Kiedy | Wpływ na stronę |
+|---|---|---|
+| Odczyt adresu, tytułu i karty na pierwszym planie | przy każdym zabezpieczeniu i każdym wczytaniu strony | brak: odczytuje `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Źródło strony | na żądanie i, jeśli włączone, przy każdym wczytaniu strony | brak: odczytuje DOM (`outerHTML`) |
+| Zrzut widocznego obszaru | na żądanie i, jeśli włączone, przy każdym wczytaniu strony | brak: obraz tworzy przeglądarka, bez skryptu na stronie |
+| Zrzut całej strony | na żądanie | **tymczasowy**, zob. niżej |
+| Otwarcie adresu | adres początkowy lub adres wpisany w oknie sesji | nawigacja, jak adres wpisany przez użytkownika |
+| Przechwytywanie wideo | na żądanie | **tymczasowy**, zob. niżej |
+
+*Cała strona.* Strona przewija się od góry do końca już wczytanej treści, ekran po ekranie, z oczekiwaniem 600 ms i do 2,5 s na widoczne obrazy. Elementy „sticky” stają się statyczne, a elementy „fixed” (paski, czaty, banery) są ukrywane od drugiego ekranu, za pomocą stylów inline. Na koniec style i pozycja przewinięcia wracają do stanu wyjściowego; liczba zmienionych elementów jest w dzienniku audytu i w raporcie. Przewijanie może sprawić, że strona wczyta więcej treści (obrazy wczytywane, gdy stają się widoczne, nieskończone przewijanie): są to prawdziwe żądania strony, wywołane przewijaniem, i w HAR mają `during_tool_action`.
+
+*Wideo.* WebSnex rysuje ponumerowane ramki na filmach, aby operator wybrał, który przechwycić, a potem je usuwa; przeładowuje stronę, przewija wideo na początek, włącza dźwięk i uruchamia odtwarzanie. Nagrywanie (MediaRecorder) działa w osobnym świecie JavaScript (sandbox), którego skrypty strony nie widzą. Jeśli oryginalny plik jest dostępny, jest pobierany poza przeglądarką, tą samą ścieżką sieciową i z ciasteczkami sesji.
+
+WebSnex nie klika, nie wypełnia formularzy i nie akceptuje banerów: robi to operator w przeglądarce, tak jak użytkownik.
+
+**Co może zauważyć strona.** Przeglądarka śledcza to Firefox ESR z nowym profilem: bez historii, bez wcześniejszych ciasteczek, z wyłączoną pamięcią podręczną, jeśli wybrano, z preferowanymi językami i rozmiarem okna z konfiguracji. Firefox sterowany przez WebDriver zgłasza `navigator.webdriver = true`, jak wymaga standard W3C: strona może więc poznać, że przeglądarka jest zautomatyzowana. WebSnex tego nie ukrywa, bo musiałby w tym celu zmienić przeglądarkę.
+
+**W HAR** każdy wpis ma `_websnex.origin`:
+
+- `page`: żądanie odwiedzanej strony;
+- `websnex`: karta serwisowa WebSnex do sprawdzenia publicznego IP (otwarta w tle, potem zamknięta, niepowiązana ze stronami HAR);
+- `browser`: żądanie Firefoksa niezwiązane z żadną kartą.
+
+Ponadto `initiated_by` oznacza nawigacje zlecone przez WebSnex (adres operatora, przeładowanie dla wideo), a `during_tool_action` żądania rozpoczęte, gdy działanie WebSnex zmieniało stronę.
+
+**Poza przeglądarką** (nie w HAR; zapisane w `tool-actions.jsonl` i w dzienniku audytu):
+
+- NTP do wybranego serwera, do kontroli czasu (także przy uruchomieniu programu);
+- DNS, whois i traceroute strony początkowej, jeśli włączone (whois idzie przez Tor, gdy używany jest Tor);
+- sprawdzenie wyjścia Tor przez check.torproject.org;
+- znacznik czasu RFC 3161: do TSA trafia tylko skrót manifestu lub pieczęci, bez treści;
+- pobranie oryginalnego pliku wideo przy przechwytywaniu wideo.
+
+Komponenty (Firefox ESR, Tor, Wireshark) są pobierane tylko wtedy, gdy operator o to poprosi na karcie [[=Componenti]].
+
+## 7. Dobre praktyki i częste problemy
 
 - **Firefox ESR**: dla powtarzalnych zabezpieczeń pobierz Firefoksa ESR na karcie [[=Componenti]]: wersja pozostaje stała i jest zapisywana w dzienniku.
 - **Czas komputera**: jeśli wskaźnik *[[=ORA]]* jest żółty lub czerwony, popraw zegar Windows przed zabezpieczaniem.

@@ -37,7 +37,9 @@ import time
 from datetime import datetime
 from typing import Callable
 
-from . import __version__, capture, cases, dnsconf, firefox, tor, har, netcheck, ntp, pki, relay, screenrec, tools, video
+import contextlib
+
+from . import __version__, capture, cases, dnsconf, firefox, footprint, tor, har, netcheck, ntp, pki, relay, screenrec, tools, video
 from .bidi import BiDi, BiDiError
 from .custody import Custody, file_hashes, now
 from .paths import DEFAULT_CASES_DIR, WORK_DIR
@@ -103,6 +105,8 @@ class Acquisition:
         self.bodies_saved = self.bodies_missing = 0
         self._top_all: set[str] = set()            # ogni scheda principale vista nella sessione (pagine del HAR)
         self._loads: dict[str, float] = {}         # navigazione -> ora del caricamento completo (ms), per il HAR
+        self.tools: footprint.ToolLog | None = None  # tool-actions.jsonl: cio' che WebSnex fa nel browser
+        self._tool_summary: dict = {}
 
     # ------------------------------------------------------------------ helpers
     def log(self, text: str, kind: str = "") -> None:
@@ -112,6 +116,17 @@ class Acquisition:
         entry = self.custody.add(event, descr=text, **details) if self.custody else {}
         self.log(text)
         return entry
+
+    def _act(self, name: str, context: str = "", **details):
+        """Azione di WebSnex nel browser, annotata in tool-actions.jsonl (vedi footprint.py)."""
+        if self.tools is None or self.tools.closed:
+            return contextlib.nullcontext({})
+        return self.tools.action(name, context, **details)
+
+    def _external(self, kind: str, target: str, **details) -> None:
+        """Operazione di rete di WebSnex fuori dal browser (non nel HAR): annotata in tool-actions.jsonl."""
+        if self.tools is not None and not self.tools.closed:
+            self.tools.external(kind, target, **details)
 
     def _stats(self) -> None:
         self.emit("stats", {"requests": self.requests, "evidence": self.evidence})
@@ -172,11 +187,15 @@ class Acquisition:
                     session_uuid=str(uuid.uuid4()), folder=self.session_id, case=case,
                     place=s.place, attendees=s.attendees, start_url=s.start_url, environment=env,
                     settings={k: v for k, v in s.as_dict().items() if k not in CASE_FIELDS})
+        self.tools = footprint.ToolLog(os.path.join(self.case_dir, footprint.FILE))
+        self.record("registro_azioni_avviato", tr("registro delle azioni di WebSnex nel browser avviato ({file})",
+                                                  file=footprint.FILE), file=f"{self.session_id}/{footprint.FILE}")
         if not self.ff.is_esr:
             self.log(tr("attenzione: {x}, non ESR. Per acquisizioni ripetibili è consigliato Firefox ESR.", x=self.ff.label()),
                      "warn")
 
         if s.ntp_check and s.ntp_server:
+            self._external("ntp", s.ntp_server, protocol="NTP (UDP 123)", purpose="clock check")
             try:
                 r = ntp.query(s.ntp_server)
                 self.record("ora_ntp", tr("ora verificata con {server}: scarto {offset:+.3f} s", server=r['server'], offset=r['offset']),
@@ -275,24 +294,26 @@ class Acquisition:
         if want_net:
             self._net = open(os.path.join(self.case_dir, "network", "http-log.jsonl"), "a", encoding="utf-8")
         self.bidi = BiDi(port, self._on_event, self._on_closed)
+        self.bidi.call = self.tools.wrap(self.bidi.call)      # ogni comando al browser finisce nel registro azioni
         try:
             self.bidi.connect()
-            sess = self.bidi.call("session.new", {"capabilities": {"alwaysMatch": {"acceptInsecureCerts": False}}})
-            caps = sess.get("capabilities", {})
-            self.record("bidi", tr("WebDriver BiDi collegato ({browserName} {browserVersion})", browserName=caps.get('browserName', ''), browserVersion=caps.get('browserVersion', '')), capabilities=caps)
-            self.bidi.call("session.subscribe", {"events": (NET_EVENTS if want_net else []) + PAGE_EVENTS})
-            if s.har_export:
-                self._start_collector()
-            try:                               # la fine dei download e' un evento recente: se manca, si rimedia alla chiusura
-                self.bidi.call("session.subscribe", {"events": ["browsingContext.downloadEnd"]})
-            except BiDiError:
-                pass
-            for _ in range(40):                # la prima scheda puo' arrivare un attimo dopo la sessione
-                tree = self.bidi.call("browsingContext.getTree", {"maxDepth": 0})
-                self._top = [c["context"] for c in tree.get("contexts", []) if c.get("context")]
-                if self._top:
-                    break
-                time.sleep(0.25)
+            with self._act("session_setup"):
+                sess = self.bidi.call("session.new", {"capabilities": {"alwaysMatch": {"acceptInsecureCerts": False}}})
+                caps = sess.get("capabilities", {})
+                self.record("bidi", tr("WebDriver BiDi collegato ({browserName} {browserVersion})", browserName=caps.get('browserName', ''), browserVersion=caps.get('browserVersion', '')), capabilities=caps)
+                self.bidi.call("session.subscribe", {"events": (NET_EVENTS if want_net else []) + PAGE_EVENTS})
+                if s.har_export:
+                    self._start_collector()
+                try:                           # la fine dei download e' un evento recente: se manca, si rimedia alla chiusura
+                    self.bidi.call("session.subscribe", {"events": ["browsingContext.downloadEnd"]})
+                except BiDiError:
+                    pass
+                for _ in range(40):            # la prima scheda puo' arrivare un attimo dopo la sessione
+                    tree = self.bidi.call("browsingContext.getTree", {"maxDepth": 0})
+                    self._top = [c["context"] for c in tree.get("contexts", []) if c.get("context")]
+                    if self._top:
+                        break
+                    time.sleep(0.25)
         except BiDiError:
             self._kill()
             raise
@@ -341,6 +362,8 @@ class Acquisition:
         for key, label, fn in jobs:
             if self.stopping:
                 return
+            self._external(key, host, protocol={"dns": "DNS", "whois": "whois (TCP 43)" + (" via Tor" if via_tor else ""),
+                                                "traceroute": "ICMP"}.get(key, key), purpose="site survey")
             try:
                 text = fn()
                 if not self.custody or self.custody.closed:    # registro gia' chiuso: niente file senza riga di audit
@@ -357,6 +380,8 @@ class Acquisition:
     def _public_ip(self) -> None:
         """IP pubblico di uscita visto dal browser stesso (stesso proxy/VPN), in una scheda di servizio."""
         ctx = None
+        act = self._act("public_ip_check", url=self.s.ip_check_url)
+        act.__enter__()
         try:
             ctx = self.bidi.call("browsingContext.create", {"type": "tab", "background": True})["context"]
             self._service.add(ctx)
@@ -374,6 +399,7 @@ class Acquisition:
                     self.bidi.call("browsingContext.close", {"context": ctx})
                 except BiDiError:
                     pass
+            act.__exit__(None, None, None)
 
     # ------------------------------------------------------------------ eventi BiDi
     def _on_event(self, method: str, params: dict) -> None:
@@ -455,6 +481,10 @@ class Acquisition:
     # ------------------------------------------------------------------ azioni
     def active_context(self) -> str:
         """La scheda in primo piano (la prima con documento visibile e fuoco)."""
+        with self._act("find_active_tab"):
+            return self._active_context()
+
+    def _active_context(self) -> str:
         best = None
         for ctx in list(self._top):
             if ctx in self._service:
@@ -475,6 +505,10 @@ class Acquisition:
         raise BiDiError(tr("nessuna scheda aperta"))
 
     def _page_info(self, ctx: str) -> tuple[str, str]:
+        with self._act("read_page_info", ctx):
+            return self._page_info_raw(ctx)
+
+    def _page_info_raw(self, ctx: str) -> tuple[str, str]:
         try:
             r = self.bidi.call("script.evaluate", {"expression": "JSON.stringify([location.href, document.title])",
                                                    "target": {"context": ctx}, "awaitPromise": False}, timeout=10)
@@ -488,7 +522,8 @@ class Acquisition:
             url = "https://" + url
         ctx = self.active_context()
         self.record("navigazione", tr("apertura richiesta: {url}", url=url), url=url)
-        self.bidi.call("browsingContext.navigate", {"context": ctx, "url": url, "wait": "none"})
+        with self._act("navigate", ctx, url=url, requested_by="operator"):
+            self.bidi.call("browsingContext.navigate", {"context": ctx, "url": url, "wait": "none"})
 
     def screenshot(self, full: bool, context: str | None = None) -> str:
         import base64
@@ -498,20 +533,22 @@ class Acquisition:
         if full:
             self.capturing = True
             try:
-                paths = self._full_page_scroll(ctx, url, title)
+                with self._act("screenshot_full_scroll", ctx, url=url) as res:
+                    paths = self._full_page_scroll(ctx, url, title, res)
             finally:
                 self.capturing = False
             if paths:
                 return paths[0]
             # pagina che non scorre nella finestra (contenuto in un riquadro interno): resa del documento intero
-        r = self.bidi.call("browsingContext.captureScreenshot",
-                           {"context": ctx, "origin": "document" if full else "viewport"}, timeout=120)
+        with self._act("screenshot_document" if full else "screenshot_viewport", ctx, url=url):
+            r = self.bidi.call("browsingContext.captureScreenshot",
+                               {"context": ctx, "origin": "document" if full else "viewport"}, timeout=120)
         path = os.path.join(self.case_dir, "screenshots", self._next_name("pagina.png" if full else "visibile.png"))
         with open(path, "wb") as f:
             f.write(base64.b64decode(r["data"]))
         self._hash_and_record("screenshot", path, "screenshot " + (tr("pagina intera") if full else tr("area visibile")),
                               kind="full_page" if full else "viewport", url=url, title=title,
-                              **({"method": "document"} if full else {}))
+                              page_modified=False, **({"method": "document"} if full else {}))
         return path
 
     # ------------------------------------------------------------------ pagina intera per scorrimento
@@ -572,24 +609,32 @@ class Acquisition:
 
     _JS_RESTORE = """(() => {
       const st = window.__websnexShot;
-      if (!st) return 0;
+      if (!st) return JSON.stringify({restored: 0, sticky: 0, fixed: 0});
+      const out = {restored: st.touched.length, sticky: st.touched.filter(t => t[1] === 'position').length,
+                   fixed: st.touched.filter(t => t[1] === 'visibility').length, x: st.x, y: st.y};
       for (const [el, prop, value, prio] of st.touched.reverse()) {
         if (value) el.style.setProperty(prop, value, prio); else el.style.removeProperty(prop);
         delete el.__websnexShot;
       }
       window.scrollTo({top: st.y, left: st.x, behavior: 'instant'});
       delete window.__websnexShot;
-      return st.touched.length;
+      return JSON.stringify(out);
     })()"""
 
-    def _eval(self, ctx: str, expression: str, timeout: float = 20, await_promise: bool = False):
-        r = self.bidi.call("script.evaluate", {"expression": expression, "target": {"context": ctx},
-                                               "awaitPromise": await_promise}, timeout=timeout)
+    def _eval(self, ctx: str, expression: str, timeout: float = 20, await_promise: bool = False, args: list | None = None):
+        if args is None:
+            r = self.bidi.call("script.evaluate", {"expression": expression, "target": {"context": ctx},
+                                                   "awaitPromise": await_promise}, timeout=timeout)
+        else:                              # funzione costante + argomenti: stessa impronta del codice a ogni passo
+            r = self.bidi.call("script.callFunction", {
+                "functionDeclaration": expression, "target": {"context": ctx}, "awaitPromise": await_promise,
+                "arguments": [{"type": "boolean", "value": a} if isinstance(a, bool) else {"type": "number", "value": a}
+                              for a in args]}, timeout=timeout)
         if r.get("type") == "exception":
             raise BiDiError(str(r.get("exceptionDetails", {}).get("text", "errore JavaScript")))
         return r.get("result", {}).get("value")
 
-    def _full_page_scroll(self, ctx: str, url: str, title: str) -> list[str]:
+    def _full_page_scroll(self, ctx: str, url: str, title: str, act: dict | None = None) -> list[str]:
         """Pagina intera per scorrimento e unione. [] se la pagina non scorre nella finestra."""
         import base64
         import io
@@ -608,11 +653,12 @@ class Acquisition:
                     "schermate); non usare il browser fino al termine", total=total, x=-(-total // ch)), "warn")
 
         frames: list[tuple[int, bytes]] = []           # (posizione in px CSS, PNG della schermata)
+        restored: dict = {}
         try:
             want, last = 0, -1
             while True:
-                got = int(self._eval(ctx, f"{self._JS_STEP}({want}, {'true' if not frames else 'false'}, "
-                                          f"{self.FULL_STEP_DELAY_MS})", timeout=30, await_promise=True) or 0)
+                got = int(self._eval(ctx, self._JS_STEP, timeout=30, await_promise=True,
+                                     args=[want, not frames, self.FULL_STEP_DELAY_MS]) or 0)
                 if got <= last:                        # la pagina non scende piu'
                     break
                 r = self.bidi.call("browsingContext.captureScreenshot", {
@@ -625,9 +671,16 @@ class Acquisition:
                 want = got + ch
         finally:
             try:
-                self._eval(ctx, self._JS_RESTORE)
-            except BiDiError as e:
+                restored = json.loads(self._eval(ctx, self._JS_RESTORE) or "{}")
+            except (BiDiError, ValueError) as e:
+                restored = {"error": str(e)}
                 self.log(tr("ripristino della pagina dopo l'istantanea non riuscito: {e}", e=e), "err")
+        footprint_info = {"scroll_steps": len(frames), "step_delay_ms": self.FULL_STEP_DELAY_MS,
+                          "sticky_made_static": restored.get("sticky", 0),
+                          "fixed_hidden_after_first_screen": restored.get("fixed", 0),
+                          "restored": "error" not in restored, "scroll_restored_to": int(info["y"])}
+        if act is not None:
+            act.update(footprint_info)
         if not frames:
             return []
 
@@ -659,7 +712,8 @@ class Acquisition:
                                   url=url, title=title, frames=len(frames), css_height=css_h,
                                   device_pixel_ratio=round(scale, 3), part=part + 1, parts=n_parts,
                                   loaded_content_only=True, truncated=truncated,
-                                  user_scroll_position=int(info["y"]))
+                                  user_scroll_position=int(info["y"]), page_modified=True,
+                                  page_changes=footprint_info)
             paths.append(path)
         if truncated:
             self.log(tr("pagina più lunga di {FULL_MAX_CSS_HEIGHT} px: acquisita fino a quel punto", FULL_MAX_CSS_HEIGHT=self.FULL_MAX_CSS_HEIGHT), "warn")
@@ -668,10 +722,11 @@ class Acquisition:
     def save_html(self, context: str | None = None, auto: bool = False) -> str:
         ctx = context or self.active_context()
         url, title = self._page_info(ctx)
-        r = self.bidi.call("script.evaluate", {
-            "expression": "(document.doctype ? new XMLSerializer().serializeToString(document.doctype) + '\\n' : '')"
-                          " + document.documentElement.outerHTML",
-            "target": {"context": ctx}, "awaitPromise": False}, timeout=60)
+        with self._act("save_page_source", ctx, url=url):
+            r = self.bidi.call("script.evaluate", {
+                "expression": "(document.doctype ? new XMLSerializer().serializeToString(document.doctype) + '\\n' : '')"
+                              " + document.documentElement.outerHTML",
+                "target": {"context": ctx}, "awaitPromise": False}, timeout=60)
         path = os.path.join(self.case_dir, "html", self._next_name("dom.html"))
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(str(r.get("result", {}).get("value", "")))
@@ -784,7 +839,9 @@ class Acquisition:
             st = har.build(log, bodies if os.path.isfile(bodies) else "", path, {
                 "websnex_version": __version__, "firefox_version": self.ff.version if self.ff else "",
                 "case_number": self.s.case_number, "session": self.session_id, "top_contexts": self._top_all,
-                "service_contexts": self._service, "loads": self._loads})
+                "service_contexts": self._service, "loads": self._loads,
+                "tool_intervals": self.tools.tagging_intervals() if self.tools else [],
+                "tool_navigations": self.tools.navigations if self.tools else {}})
         except Exception as e:  # noqa: BLE001 - le fonti restano sigillate: il HAR si potra' rigenerare
             self.record("har_non_creato", tr("archivio HAR non creato: {e}", e=e), error=str(e))
             return
@@ -847,8 +904,10 @@ class Acquisition:
         registrazione del lettore (vedi video.py). Bloccante fino alla fine del video o a video_stop()."""
         if self.video_active:
             raise RuntimeError(tr("un'acquisizione video è già in corso"))
-        self.video = video.VideoJob(self, self.active_context())
-        self.video.run()
+        ctx = self.active_context()
+        self.video = video.VideoJob(self, ctx)
+        with self._act("video_capture", ctx):
+            self.video.run()
 
     def video_stop(self) -> None:
         if self.video_active:
@@ -877,6 +936,18 @@ class Acquisition:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
 
+    def _close_tools(self) -> None:
+        """Chiude tool-actions.jsonl e ne annota l'impronta con il riepilogo delle azioni."""
+        if self.tools is None or self.tools.closed:
+            return
+        self._tool_summary = s = self.tools.close()
+        eff = s.get("actions_by_effect", {})
+        self._hash_and_record(
+            "registro_azioni", self.tools.path,
+            tr("registro delle azioni di WebSnex nel browser: {n} azioni ({modify} che modificano temporaneamente "
+               "la pagina, {nav} navigazioni), {cmd} comandi", n=sum(s.get("actions", {}).values()),
+               modify=eff.get("modify", 0), nav=eff.get("navigation", 0), cmd=s.get("commands", 0)), **s)
+
     def _start_tor(self, s: Settings) -> Settings:
         """Uscita Tor: usa il Tor gia' attivo sull'indirizzo indicato oppure avvia quello di tools/tor.
         Ritorna le impostazioni della sessione con host e porta del SOCKS di Tor."""
@@ -897,6 +968,8 @@ class Acquisition:
                        "tor_exe_sha256": file_hashes(tor.TOR_EXE)["sha256"],
                        "bundle_version": card.get("version", ""), "bundle_sha256": card.get("package_sha256", ""),
                        "bundle_source": card.get("source", "")}
+        self._external("tor_check", "https://check.torproject.org/api/ip", protocol="HTTPS via Tor",
+                       purpose="Tor exit check")
         try:
             r = tor.check_exit(port, host)
             exit_text = tr("uscita verificata da check.torproject.org: IP {ip}", ip=r.get("IP", "?")) if                 r.get("IsTor") else tr("ATTENZIONE: check.torproject.org dice che il traffico NON esce da Tor "
@@ -923,7 +996,8 @@ class Acquisition:
         self._stop_screenrec()                 # il filmato arriva fino a un attimo prima della chiusura del browser
         if self.bidi and not self.bidi.closed:
             try:
-                self.bidi.call("browser.close", {}, timeout=8)      # chiusura ordinata di tutte le finestre
+                with self._act("close_browser"):
+                    self.bidi.call("browser.close", {}, timeout=8)      # chiusura ordinata di tutte le finestre
             except BiDiError:
                 pass
             if self.proc:
@@ -968,6 +1042,7 @@ class Acquisition:
                 for n in sorted(names):
                     if not n.endswith(".part"):
                         self._download_done(os.path.join(root, n))
+        self._close_tools()
         net = os.path.join(self.case_dir, "network", "http-log.jsonl")
         if os.path.isfile(net):
             self._hash_and_record("registro_rete", net, tr("registro di rete chiuso ({requests} richieste)", requests=self.requests),

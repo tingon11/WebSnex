@@ -38,6 +38,8 @@ OPERATOR_LABELS = (
     ("attendees", "Presenti"),
 )
 EVENT_NAMES = {
+    "registro_azioni": "Registro delle azioni di WebSnex nel browser",
+    "registro_azioni_avviato": "Registro delle azioni di WebSnex avviato",
     "har": "Archivio HAR 1.2", "har_contenuti": "Raccolta dei contenuti per il HAR",
     "har_non_creato": "Archivio HAR non creato", "registro_contenuti": "Contenuti delle risposte HTTP",
     "filmato_avviato": "Filmato della sessione avviato", "filmato_non_avviato": "Filmato della sessione non avviato",
@@ -63,7 +65,7 @@ EVENT_NAMES = {
 }
 EVIDENCE = ("registro_contenuti", "har", "filmato_sessione", "filmato_fotogrammi",
             "screenshot", "html", "download", "rilievo_rete", "registro_rete", "cattura_pacchetti",
-            "registro_connessioni", "chiavi_tls", "video_originale", "video_registrato")
+            "registro_connessioni", "chiavi_tls", "video_originale", "video_registrato", "registro_azioni")
 SURVEY_NAMES = {"dns": "Indirizzi IP del sito (DNS)", "whois": "Intestatario del dominio (whois)",
                 "traceroute": "Strada fino al sito (traceroute)"}
 FIELD_LABELS = {
@@ -117,6 +119,13 @@ FIELD_LABELS = {
     "deleted_session": "Sessione eliminata", "opened_utc": "Aperta (UTC)", "closed_utc": "Chiusa (UTC)",
     "audit_rows": "Righe della sessione nel registro", "audit_last_hash": "Ultima impronta delle righe della sessione",
     "files_deleted": "File eliminati (con impronta)", "bytes": "Byte eliminati",
+    "origin_page": "Richieste della pagina", "origin_websnex": "Richieste della scheda di servizio di WebSnex",
+    "origin_browser": "Richieste di Firefox senza scheda", "initiated_by_websnex": "Navigazioni chieste tramite WebSnex",
+    "during_tool_action": "Richieste partite durante un'azione di WebSnex",
+    "page_modified": "Pagina modificata da WebSnex", "page_changes": "Modifiche temporanee alla pagina",
+    "actions": "Azioni per tipo", "actions_by_effect": "Azioni per effetto sulla pagina",
+    "commands": "Comandi WebDriver BiDi", "counted_only": "Operazioni contate (non riga per riga)",
+    "page_scripts": "Script diversi eseguiti nella pagina", "navigations_by_websnex": "Navigazioni chieste tramite WebSnex",
 }
 HEAD_KEYS = ("seq", "utc", "local", "event", "session", "operator", "prev", "hash")
 
@@ -546,6 +555,72 @@ def _trust_html(case_root: str, sid: str, rows: list[dict]) -> str:
     return "".join(out)
 
 
+def _footprint_html(rows: list[dict]) -> str:
+    """Impronta dello strumento: che cosa ha fatto WebSnex sulla pagina e in rete, distinto da cio' che c'era."""
+    log = next((r for r in rows if r.get("event") == "registro_azioni"), {})
+    harr = next((r for r in rows if r.get("event") == "har"), {})
+    if not log and not harr:
+        return ""
+    eff = log.get("actions_by_effect") or {}
+    acts = log.get("actions") or {}
+    full = [r for r in rows if r.get("event") == "screenshot" and r.get("page_modified")]
+    mods = []
+    for r in full:
+        c = r.get("page_changes") or {}
+        mods.append(tr("{time} · pagina intera per scorrimento: {steps} schermate, {sticky} elementi «sticky» resi "
+                       "statici, {fixed} elementi «fixed» nascosti dopo la prima schermata, poi ripristinati · {url}",
+                       time=_local(r), steps=c.get("scroll_steps", "?"), sticky=c.get("sticky_made_static", 0),
+                       fixed=c.get("fixed_hidden_after_first_screen", 0), url=r.get("url", "")))
+    for r in rows:
+        if r.get("event") == "video_avviato":
+            mods.append(tr("{time} · acquisizione video: pagina ricaricata, video riportato all'inizio, audio attivato "
+                           "e avviato, registrazione in un sandbox JavaScript separato · {url}",
+                           time=_local(r), url=r.get("url", "")))
+    outside = []
+    for r in rows:
+        ev = r.get("event")
+        if ev == "ora_ntp":
+            outside.append(tr("NTP verso {x}", x=r.get("server", "")))
+        elif ev == "rilievo_rete" and not r.get("skipped"):
+            outside.append(f'{tr(SURVEY_NAMES.get(r.get("survey"), "Rilievo"))} · {r.get("host", "")}')
+        elif ev == "tor" and r.get("check"):
+            outside.append(tr("controllo dell'uscita Tor ({x})", x=r.get("check")))
+        elif ev in ("video_originale", "video_originale_non_scaricato"):
+            outside.append(tr("download del file video originale: {x}", x=r.get("source_url", "")))
+        elif ev == "marca_temporale":
+            outside.append(tr("marca temporale RFC 3161 (solo l'impronta del manifest) verso {x}", x=r.get("tsa_url", "")))
+    has_har = bool(harr) and "origin_page" in harr
+    rows_kv = [
+        ("Registro delle azioni", (f'<span class="mono">{_e(log.get("file"))}</span>' if log else
+                                   tr('<span class="warn">assente (sessione creata con una versione precedente)</span>'))),
+        ("Azioni di sola lettura della pagina", _e(eff.get("read", 0)) + tr(" (indirizzo e titolo, scheda in primo "
+                                                                             "piano, sorgente DOM)") if log else ""),
+        ("Immagini rese dal browser", _e(eff.get("render", 0)) + tr(" (nessuno script nella pagina)") if log else ""),
+        ("Azioni che modificano temporaneamente la pagina", (_e(eff.get("modify", 0)) + ("<br>" + "<br>".join(
+            _e(m) for m in mods) if mods else "")) if log else ""),
+        ("Navigazioni chieste tramite WebSnex", _e(acts.get("navigate", 0)) if log else ""),
+        ("Scheda di servizio di WebSnex", tr("controllo dell'IP pubblico, in una scheda separata poi chiusa")
+         if acts.get("public_ip_check") else (tr("nessuna") if log else "")),
+        ("Script diversi eseguiti nella pagina", _e(log.get("page_scripts", 0)) + tr(" (codice e impronta SHA-256 di "
+                                                                                     "ognuno nel registro delle azioni)")
+         if log else ""),
+        ("Richieste HTTP del browser (HAR)", tr("{page} della pagina · {websnex} della scheda di servizio di WebSnex · "
+                                                "{browser} di Firefox senza scheda · {nav} navigazioni chieste tramite "
+                                                "WebSnex · {during} partite mentre un'azione di WebSnex era in corso",
+                                                page=harr.get("origin_page", 0), websnex=harr.get("origin_websnex", 0),
+                                                browser=harr.get("origin_browser", 0),
+                                                nav=harr.get("initiated_by_websnex", 0),
+                                                during=harr.get("during_tool_action", 0)) if has_har else ""),
+        ("Richieste di WebSnex fuori dal browser (non nel HAR)", "<br>".join(_e(x) for x in outside) or tr("nessuna")),
+    ]
+    return (tr("<h3>Impronta dello strumento: che cosa ha fatto WebSnex</h3>")
+            + tr('<p class="small">Per distinguere ciò che era sul sito da ciò che ha fatto lo strumento: ogni comando '
+                 'di WebSnex al browser è nel registro delle azioni (tool-actions.jsonl, con ora in millisecondi e '
+                 'impronta di ogni script), e ogni voce del HAR dice se la richiesta viene dalla pagina, da WebSnex o '
+                 'da Firefox. Il file è nel manifest della sessione, firmato e marcato con le altre prove.</p>')
+            + _kv(rows_kv))
+
+
 def _deleted_session_html(sid: str, rows: list[dict], d: dict) -> str:
     """Sessione eliminata dall'operatore: che cosa c'era e quando e' stata eliminata (i file non ci sono piu')."""
     ev = [r for r in rows if r.get("event") in EVIDENCE and r.get("file") and r is not d]
@@ -642,6 +717,7 @@ def _session_html(case_root: str, sid: str, rows: list[dict]) -> str:
 
     out.append(_connections_html(case_root, first("cattura_avviata"), first("registro_connessioni"),
                                  first("cattura_pacchetti")))
+    out.append(_footprint_html(rows))
     out.append(_recordings_html(rows))
     ev = [r for r in rows if r.get("event") in EVIDENCE and (r.get("file") or r.get("external_path"))]
     out.append(tr("<h3>Prove della sessione ({n_ev})</h3>", n_ev=len(ev)))

@@ -13,7 +13,8 @@ This manual describes every screen and every setting, then follows a complete ca
 3. [The configuration](#3-the-configuration)
 4. [Complete example: capturing www.bbc.com](#4-complete-example-capturing-wwwbbccom)
 5. [What is in the case folder](#5-what-is-in-the-case-folder)
-6. [Good practice and common problems](#6-good-practice-and-common-problems)
+6. [What WebSnex does on the target page](#6-what-websnex-does-on-the-target-page)
+7. [Good practice and common problems](#7-good-practice-and-common-problems)
 
 ## 1. First start: language and disclaimer
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             RFC 3161 timestamp
       manifest.json.p7s             operator signature, when on
+      tool-actions.jsonl            WebSnex actions in the browser (commands, scripts, times)
     reports\                        final PDF reports (case and sessions), with .sha256
     seal.json, .sha256, .tsr        case seal
   _archivio\DEMO-001-2026\          after archiving: zip, hash and card
@@ -387,7 +389,48 @@ The diagram sums up how the evidence is protected, from acquisition to verificat
 
 ![How WebSnex protects the evidence]({IMG}/31_schema_protezione.png)
 
-## 6. Good practice and common problems
+## 6. What WebSnex does on the target page
+
+Web evidence holds up when what was on the site can be told apart from what the tool did. WebSnex documents this in three ways: this section lists everything it does; every session contains `tool-actions.jsonl`, with every command sent to the browser (time to the millisecond, tab, action, SHA-256 hash and full text of every script run in the page); in the HAR every request says where it came from. The file goes into the session manifest, so it is signed and timestamped with the other evidence, and the session report summarises it in the "Tool footprint" chapter.
+
+**On the visited page**
+
+| Action | When | Effect on the page |
+|---|---|---|
+| Reading address, title and foreground tab | at every capture and every page load | none: reads `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Page source | on request and, if on, at every page load | none: reads the DOM (`outerHTML`) |
+| Screenshot of the visible area | on request and, if on, at every page load | none: the browser renders the image, no script in the page |
+| Full-page screenshot | on request | **temporary**, see below |
+| Opening an address | start address or an address typed in the session window | navigation, like an address typed by the user |
+| Video capture | on request | **temporary**, see below |
+
+*Full page.* The page scrolls from the top to the end of the content already loaded, one screen at a time, waiting 600 ms and up to 2.5 s for visible images. "Sticky" elements become static and "fixed" ones (bars, chats, banners) are hidden from the second screen on, with inline styles. At the end styles and scroll position return as they were; the number of elements touched is in the audit log and the report. Scrolling can make the site load more content (images loaded when they become visible, infinite scroll): these are real requests of the site, triggered by the scrolling, and in the HAR they carry `during_tool_action`.
+
+*Video.* WebSnex draws numbered boxes over the videos so the operator can choose which one to capture, then removes them; it reloads the page, rewinds the video to the start, unmutes it and starts it. The recording (MediaRecorder) runs in a separate JavaScript world (sandbox) that the page's scripts cannot see. If the original file is reachable, it is downloaded outside the browser, over the same network path and with the session cookies.
+
+WebSnex does not click, fill in forms or accept banners: the operator does that in the browser, as a user would.
+
+**What the site can notice.** The forensic browser is Firefox ESR with a fresh profile: no history, no earlier cookies, cache disabled if chosen, preferred languages and window size taken from the configuration. Firefox driven through WebDriver exposes `navigator.webdriver = true`, as the W3C standard requires: a site can therefore tell that the browser is automated. WebSnex does not hide it, because hiding it would mean altering the browser.
+
+**In the HAR** every entry has `_websnex.origin`:
+
+- `page`: request of the visited page;
+- `websnex`: WebSnex service tab for the public IP check (opened in the background, then closed, not linked to the HAR pages);
+- `browser`: Firefox request not tied to a tab.
+
+In addition `initiated_by` marks navigations requested through WebSnex (operator address, reload for the video) and `during_tool_action` the requests started while a WebSnex action was changing the page.
+
+**Outside the browser** (not in the HAR; recorded in `tool-actions.jsonl` and in the audit log):
+
+- NTP to the chosen server, for the clock check (also when the program starts);
+- DNS, whois and traceroute of the start site, if on (whois goes through Tor when Tor is used);
+- Tor exit check with check.torproject.org;
+- RFC 3161 timestamp: only the hash of the manifest or seal goes to the TSA, no content;
+- download of the original video file, when a video is captured.
+
+Components (Firefox ESR, Tor, Wireshark) are downloaded only when the operator asks for them in the [[=Componenti]] tab.
+
+## 7. Good practice and common problems
 
 - **Firefox ESR**: for repeatable captures download Firefox ESR from the [[=Componenti]] tab: the version stays fixed and is recorded in the log.
 - **PC time**: if the *[[=ORA]]* light is yellow or red, correct the Windows clock before capturing.

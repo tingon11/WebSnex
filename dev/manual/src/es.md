@@ -13,7 +13,8 @@ Este manual describe cada pantalla y cada ajuste y después sigue paso a paso un
 3. [La configuración](#3-la-configuración)
 4. [Ejemplo completo: adquisición de www.bbc.com](#4-ejemplo-completo-adquisición-de-wwwbbccom)
 5. [Qué contiene la carpeta del caso](#5-qué-contiene-la-carpeta-del-caso)
-6. [Buenas prácticas y problemas frecuentes](#6-buenas-prácticas-y-problemas-frecuentes)
+6. [Qué hace WebSnex en la página](#6-qué-hace-websnex-en-la-página)
+7. [Buenas prácticas y problemas frecuentes](#7-buenas-prácticas-y-problemas-frecuentes)
 
 ## 1. Primer inicio: idioma y aviso
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             sello de tiempo RFC 3161
       manifest.json.p7s             firma del operador, si está activada
+      tool-actions.jsonl            acciones de WebSnex en el navegador (comandos, scripts, horas)
     reports\                        informes PDF definitivos (caso y sesiones), con .sha256
     seal.json, .sha256, .tsr        precinto del caso
   _archivio\DEMO-001-2026\          tras archivar: zip, huella y ficha
@@ -387,7 +389,48 @@ El esquema resume cómo se protegen las pruebas, desde la adquisición hasta la 
 
 ![Cómo protege WebSnex las pruebas]({IMG}/31_schema_protezione.png)
 
-## 6. Buenas prácticas y problemas frecuentes
+## 6. Qué hace WebSnex en la página
+
+Una prueba web se sostiene si se puede distinguir lo que había en el sitio de lo que hizo la herramienta. WebSnex lo documenta de tres maneras: esta sección enumera todo lo que hace; cada sesión contiene `tool-actions.jsonl`, con cada comando enviado al navegador (hora al milisegundo, pestaña, acción, huella SHA-256 y texto completo de cada script ejecutado en la página); en el HAR cada solicitud indica de dónde procede. El archivo entra en el manifiesto de la sesión, por lo que queda firmado y sellado con las demás pruebas, y el informe de la sesión lo resume en el capítulo «Huella de la herramienta».
+
+**En la página visitada**
+
+| Acción | Cuándo | Efecto en la página |
+|---|---|---|
+| Lectura de dirección, título y pestaña en primer plano | en cada captura y en cada carga de página | ninguno: lee `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Código de la página | a petición y, si está activado, en cada carga de página | ninguno: lee el DOM (`outerHTML`) |
+| Captura del área visible | a petición y, si está activado, en cada carga de página | ninguno: la imagen la genera el navegador, sin script en la página |
+| Captura de la página completa | a petición | **temporal**, véase abajo |
+| Apertura de una dirección | dirección inicial o dirección escrita en la ventana de la sesión | navegación, como una dirección escrita por el usuario |
+| Captura de vídeo | a petición | **temporal**, véase abajo |
+
+*Página completa.* La página se desplaza desde arriba hasta el final del contenido ya cargado, una pantalla cada vez, con 600 ms de espera y hasta 2,5 s para las imágenes visibles. Los elementos «sticky» pasan a estáticos y los «fixed» (barras, chats, banners) se ocultan a partir de la segunda pantalla, con estilos en línea. Al final, los estilos y la posición de desplazamiento vuelven a como estaban; el número de elementos tocados figura en el registro de auditoría y en el informe. El desplazamiento puede hacer que el sitio cargue más contenido (imágenes que se cargan al hacerse visibles, desplazamiento infinito): son solicitudes reales del sitio, provocadas por el desplazamiento, y en el HAR llevan `during_tool_action`.
+
+*Vídeo.* WebSnex dibuja recuadros numerados sobre los vídeos para que el operador elija cuál capturar y luego los quita; recarga la página, lleva el vídeo al inicio, activa el audio y lo inicia. La grabación (MediaRecorder) se ejecuta en un mundo JavaScript separado (sandbox), que los scripts de la página no ven. Si el archivo original es accesible, se descarga fuera del navegador, por la misma ruta de red y con las cookies de la sesión.
+
+WebSnex no hace clic, no rellena formularios ni acepta banners: lo hace el operador en el navegador, como haría un usuario.
+
+**Qué puede notar el sitio.** El navegador forense es Firefox ESR con un perfil nuevo: sin historial, sin cookies anteriores, caché desactivada si se elige, idiomas preferidos y tamaño de ventana tomados de la configuración. Firefox controlado mediante WebDriver expone `navigator.webdriver = true`, como exige el estándar del W3C: un sitio puede por tanto saber que el navegador está automatizado. WebSnex no lo oculta, porque para ocultarlo tendría que alterar el navegador.
+
+**En el HAR** cada entrada tiene `_websnex.origin`:
+
+- `page`: solicitud de la página visitada;
+- `websnex`: pestaña de servicio de WebSnex para comprobar la IP pública (abierta en segundo plano y luego cerrada, no vinculada a las páginas del HAR);
+- `browser`: solicitud de Firefox no ligada a una pestaña.
+
+Además, `initiated_by` señala las navegaciones solicitadas mediante WebSnex (dirección del operador, recarga para el vídeo) y `during_tool_action` las solicitudes iniciadas mientras una acción de WebSnex modificaba la página.
+
+**Fuera del navegador** (no en el HAR; anotadas en `tool-actions.jsonl` y en el registro de auditoría):
+
+- NTP hacia el servidor elegido, para comprobar la hora (también al iniciar el programa);
+- DNS, whois y traceroute del sitio inicial, si están activados (whois pasa por Tor cuando se usa Tor);
+- comprobación de la salida por Tor con check.torproject.org;
+- sello de tiempo RFC 3161: a la TSA solo va la huella del manifiesto o del sello, ningún contenido;
+- descarga del archivo de vídeo original, al capturar un vídeo.
+
+Los componentes (Firefox ESR, Tor, Wireshark) solo se descargan cuando el operador lo pide en la pestaña [[=Componenti]].
+
+## 7. Buenas prácticas y problemas frecuentes
 
 - **Firefox ESR**: para adquisiciones reproducibles, descargue Firefox ESR en la pestaña [[=Componenti]]: la versión queda fija y se anota en el registro.
 - **Hora del PC**: si el indicador *[[=ORA]]* está amarillo o rojo, corrija el reloj de Windows antes de adquirir.

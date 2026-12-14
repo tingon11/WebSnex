@@ -45,7 +45,7 @@ REGISTRY_FILE = "_registro-casi.jsonl"  # registro (a catena di hash) di elimina
 # eventi che lasciano un file di prova nella cartella della sessione
 EVIDENCE_EVENTS = ("screenshot", "html", "download", "rilievo_rete", "registro_rete", "cattura_pacchetti",
                    "registro_connessioni", "chiavi_tls", "video_originale", "video_registrato",
-                   "registro_contenuti", "har", "filmato_sessione", "filmato_fotogrammi")
+                   "registro_contenuti", "har", "filmato_sessione", "filmato_fotogrammi", "registro_azioni")
 
 
 class SealedError(RuntimeError):

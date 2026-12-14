@@ -13,7 +13,8 @@ Dieses Handbuch beschreibt jeden Bildschirm und jede Einstellung und folgt dann 
 3. [Die Konfiguration](#3-die-konfiguration)
 4. [Vollständiges Beispiel: Sicherung von www.bbc.com](#4-vollständiges-beispiel-sicherung-von-wwwbbccom)
 5. [Was im Fallordner liegt](#5-was-im-fallordner-liegt)
-6. [Bewährte Vorgehensweisen und häufige Probleme](#6-bewährte-vorgehensweisen-und-häufige-probleme)
+6. [Was WebSnex auf der Zielseite tut](#6-was-websnex-auf-der-zielseite-tut)
+7. [Bewährte Vorgehensweisen und häufige Probleme](#7-bewährte-vorgehensweisen-und-häufige-probleme)
 
 ## 1. Erster Start: Sprache und Haftungsausschluss
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             Zeitstempel RFC 3161
       manifest.json.p7s             Signatur des Bedieners, falls aktiv
+      tool-actions.jsonl            Aktionen von WebSnex im Browser (Befehle, Skripte, Zeiten)
     reports\                        endgültige PDF-Berichte (Fall und Sitzungen), mit .sha256
     seal.json, .sha256, .tsr        Siegel des Falls
   _archivio\DEMO-001-2026\          nach der Archivierung: ZIP, Hashwert und Datenblatt
@@ -387,7 +389,48 @@ Das Schema fasst zusammen, wie die Beweise geschützt werden, von der Erfassung 
 
 ![Wie WebSnex die Beweise schützt](../img/de/31_schema_protezione.png)
 
-## 6. Bewährte Vorgehensweisen und häufige Probleme
+## 6. Was WebSnex auf der Zielseite tut
+
+Ein Web-Beweis hält, wenn sich unterscheiden lässt, was auf der Website war und was das Werkzeug getan hat. WebSnex dokumentiert das auf drei Arten: Dieser Abschnitt listet alles auf, was es tut; jede Sitzung enthält `tool-actions.jsonl` mit jedem an den Browser gesendeten Befehl (Zeit auf die Millisekunde, Tab, Aktion, SHA-256-Hash und vollständiger Text jedes in der Seite ausgeführten Skripts); im HAR sagt jede Anfrage, woher sie kommt. Die Datei steht im Sitzungsmanifest, ist also mit den übrigen Beweisen signiert und mit Zeitstempel versehen, und der Sitzungsbericht fasst sie im Kapitel „Fußabdruck des Werkzeugs“ zusammen.
+
+**Auf der besuchten Seite**
+
+| Aktion | Wann | Wirkung auf die Seite |
+|---|---|---|
+| Lesen von Adresse, Titel und Tab im Vordergrund | bei jeder Sicherung und jedem Seitenaufruf | keine: liest `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Quelltext der Seite | auf Anforderung und, falls aktiv, bei jedem Seitenaufruf | keine: liest das DOM (`outerHTML`) |
+| Bildschirmfoto des sichtbaren Bereichs | auf Anforderung und, falls aktiv, bei jedem Seitenaufruf | keine: der Browser erzeugt das Bild, kein Skript in der Seite |
+| Bildschirmfoto der ganzen Seite | auf Anforderung | **vorübergehend**, siehe unten |
+| Öffnen einer Adresse | Startadresse oder im Sitzungsfenster eingegebene Adresse | Navigation, wie eine vom Benutzer eingegebene Adresse |
+| Videoerfassung | auf Anforderung | **vorübergehend**, siehe unten |
+
+*Ganze Seite.* Die Seite scrollt von oben bis zum Ende des bereits geladenen Inhalts, einen Bildschirm nach dem anderen, mit 600 ms Wartezeit und bis zu 2,5 s für sichtbare Bilder. „Sticky“-Elemente werden statisch, „fixed“-Elemente (Leisten, Chats, Banner) werden ab dem zweiten Bildschirm mit Inline-Stilen ausgeblendet. Am Ende werden Stile und Scrollposition wiederhergestellt; die Zahl der berührten Elemente steht im Audit-Protokoll und im Bericht. Das Scrollen kann die Website weitere Inhalte laden lassen (Bilder, die beim Sichtbarwerden geladen werden, endloses Scrollen): Das sind echte Anfragen der Website, ausgelöst durch das Scrollen, und im HAR tragen sie `during_tool_action`.
+
+*Video.* WebSnex zeichnet nummerierte Rahmen über die Videos, damit der Bediener wählt, welches erfasst wird, und entfernt sie danach; es lädt die Seite neu, setzt das Video an den Anfang, schaltet den Ton ein und startet es. Die Aufnahme (MediaRecorder) läuft in einer getrennten JavaScript-Welt (Sandbox), die die Skripte der Seite nicht sehen. Ist die Originaldatei erreichbar, wird sie außerhalb des Browsers über denselben Netzwerkpfad und mit den Cookies der Sitzung heruntergeladen.
+
+WebSnex klickt nicht, füllt keine Formulare aus und akzeptiert keine Banner: Das tut der Bediener im Browser, wie ein Benutzer.
+
+**Was die Website bemerken kann.** Der forensische Browser ist Firefox ESR mit einem neuen Profil: kein Verlauf, keine früheren Cookies, Cache abgeschaltet, falls gewählt, bevorzugte Sprachen und Fenstergröße aus der Konfiguration. Ein über WebDriver gesteuerter Firefox meldet `navigator.webdriver = true`, wie es der W3C-Standard verlangt: Eine Website kann also erkennen, dass der Browser automatisiert ist. WebSnex verbirgt das nicht, weil es dafür den Browser verändern müsste.
+
+**Im HAR** hat jeder Eintrag `_websnex.origin`:
+
+- `page`: Anfrage der besuchten Seite;
+- `websnex`: Diensttab von WebSnex für die Prüfung der öffentlichen IP (im Hintergrund geöffnet und danach geschlossen, nicht mit den Seiten des HAR verknüpft);
+- `browser`: Anfrage von Firefox, die zu keinem Tab gehört.
+
+Außerdem kennzeichnet `initiated_by` die über WebSnex angeforderten Navigationen (Adresse des Bedieners, Neuladen für das Video) und `during_tool_action` die Anfragen, die gestartet wurden, während eine WebSnex-Aktion die Seite veränderte.
+
+**Außerhalb des Browsers** (nicht im HAR; in `tool-actions.jsonl` und im Audit-Protokoll festgehalten):
+
+- NTP an den gewählten Server für die Zeitprüfung (auch beim Programmstart);
+- DNS, whois und traceroute der Startseite, falls aktiv (whois läuft über Tor, wenn Tor verwendet wird);
+- Prüfung des Tor-Ausgangs mit check.torproject.org;
+- RFC-3161-Zeitstempel: an die TSA geht nur der Hash des Manifests oder des Siegels, kein Inhalt;
+- Download der originalen Videodatei bei einer Videoerfassung.
+
+Die Komponenten (Firefox ESR, Tor, Wireshark) werden nur heruntergeladen, wenn der Bediener es im Tab Komponenten verlangt.
+
+## 7. Bewährte Vorgehensweisen und häufige Probleme
 
 - **Firefox ESR**: Für wiederholbare Sicherungen laden Sie Firefox ESR im Reiter Komponenten herunter: Die Version bleibt fest und wird protokolliert.
 - **PC-Zeit**: Ist die Anzeige *ZEIT* gelb oder rot, korrigieren Sie die Windows-Uhr vor der Sicherung.

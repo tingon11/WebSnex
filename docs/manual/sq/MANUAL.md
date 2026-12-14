@@ -13,7 +13,8 @@ Ky manual përshkruan çdo ekran dhe çdo cilësim, pastaj ndjek hap pas hapi nj
 3. [Konfigurimi](#3-konfigurimi)
 4. [Shembull i plotë: marrja e www.bbc.com](#4-shembull-i-plotë-marrja-e-wwwbbccom)
 5. [Çfarë përmban dosja e çështjes](#5-çfarë-përmban-dosja-e-çështjes)
-6. [Praktika të mira dhe probleme të shpeshta](#6-praktika-të-mira-dhe-probleme-të-shpeshta)
+6. [Çfarë bën WebSnex në faqe](#6-çfarë-bën-websnex-në-faqe)
+7. [Praktika të mira dhe probleme të shpeshta](#7-praktika-të-mira-dhe-probleme-të-shpeshta)
 
 ## 1. Nisja e parë: gjuha dhe mohimi i përgjegjësisë
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             vula kohore RFC 3161
       manifest.json.p7s             nënshkrimi i operatorit, nëse aktivizohet
+      tool-actions.jsonl            veprimet e WebSnex në shfletues (komanda, skripte, orare)
     reports\                        raportet PDF përfundimtare (çështja dhe seancat), me .sha256
     seal.json, .sha256, .tsr        vula e çështjes
   _archivio\DEMO-001-2026\          pas arkivimit: zip, gjurma dhe fleta
@@ -387,7 +389,48 @@ Skema përmbledh si mbrohen provat, nga marrja deri te verifikimi nga ai që e m
 
 ![Si i mbron WebSnex provat](../img/sq/31_schema_protezione.png)
 
-## 6. Praktika të mira dhe probleme të shpeshta
+## 6. Çfarë bën WebSnex në faqe
+
+Një provë web qëndron kur mund të dallohet çfarë ishte në sajt nga çfarë bëri mjeti. WebSnex e dokumenton këtë në tre mënyra: ky seksion rendit gjithçka që bën; çdo seancë përmban `tool-actions.jsonl`, me çdo komandë të dërguar te shfletuesi (ora deri në milisekondë, skeda, veprimi, gjurma SHA-256 dhe teksti i plotë i çdo skripti të ekzekutuar në faqe); në HAR çdo kërkesë tregon nga vjen. Skedari hyn në manifestin e seancës, pra nënshkruhet dhe merr vulë kohore bashkë me provat e tjera, dhe raporti i seancës e përmbledh në kapitullin «Gjurma e mjetit».
+
+**Në faqen e vizituar**
+
+| Veprimi | Kur | Efekti në faqe |
+|---|---|---|
+| Leximi i adresës, titullit dhe skedës në plan të parë | në çdo marrje dhe në çdo ngarkim faqeje | asnjë: lexon `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Burimi i faqes | me kërkesë dhe, nëse aktivizohet, në çdo ngarkim faqeje | asnjë: lexon DOM-in (`outerHTML`) |
+| Pamja e zonës së dukshme | me kërkesë dhe, nëse aktivizohet, në çdo ngarkim faqeje | asnjë: imazhin e krijon shfletuesi, pa skript në faqe |
+| Pamja e faqes së plotë | me kërkesë | **i përkohshëm**, shih më poshtë |
+| Hapja e një adrese | adresa fillestare ose adresa e shkruar në dritaren e seancës | lundrim, si një adresë e shkruar nga përdoruesi |
+| Marrja e videos | me kërkesë | **i përkohshëm**, shih më poshtë |
+
+*Faqja e plotë.* Faqja rrëshqet nga lart deri në fund të përmbajtjes së ngarkuar tashmë, një ekran në një kohë, me pritje 600 ms dhe deri në 2,5 s për imazhet e dukshme. Elementet «sticky» bëhen statike dhe ato «fixed» (shiritat, chat-et, banerat) fshihen nga ekrani i dytë e tutje, me stile të brendshme. Në fund stilet dhe pozicioni i rrëshqitjes kthehen si ishin; numri i elementeve të prekura shënohet në regjistrin e auditimit dhe në raport. Rrëshqitja mund ta bëjë sajtin të ngarkojë më shumë përmbajtje (imazhe që ngarkohen kur bëhen të dukshme, rrëshqitje e pafundme): janë kërkesa të vërteta të sajtit, të shkaktuara nga rrëshqitja, dhe në HAR mbajnë `during_tool_action`.
+
+*Video.* WebSnex vizaton kuadrate të numëruara mbi videot që operatori të zgjedhë cilën të marrë, pastaj i heq; ringarkon faqen, e kthen videon në fillim, aktivizon zërin dhe e nis. Regjistrimi (MediaRecorder) ekzekutohet në një botë JavaScript të veçantë (sandbox), që skriptet e faqes nuk e shohin. Nëse skedari origjinal është i arritshëm, shkarkohet jashtë shfletuesit, me të njëjtën rrugë rrjeti dhe me cookie-t e seancës.
+
+WebSnex nuk klikon, nuk plotëson formularë dhe nuk pranon banera: këtë e bën operatori në shfletues, si një përdorues.
+
+**Çfarë mund të vërejë sajti.** Shfletuesi forenzik është Firefox ESR me një profil të ri: pa histori, pa cookie të mëparshme, me cache të çaktivizuar nëse zgjidhet, me gjuhët e preferuara dhe madhësinë e dritares nga konfigurimi. Firefox i drejtuar përmes WebDriver shfaq `navigator.webdriver = true`, siç kërkon standardi W3C: një sajt mund të kuptojë pra që shfletuesi është i automatizuar. WebSnex nuk e fsheh, sepse për ta fshehur do të duhej ta ndryshonte shfletuesin.
+
+**Në HAR** çdo zë ka `_websnex.origin`:
+
+- `page`: kërkesë e faqes së vizituar;
+- `websnex`: skeda e shërbimit të WebSnex për kontrollin e IP-së publike (hapet në sfond dhe pastaj mbyllet, nuk lidhet me faqet e HAR);
+- `browser`: kërkesë e Firefox që nuk lidhet me asnjë skedë.
+
+Përveç kësaj, `initiated_by` shënon lundrimet e kërkuara përmes WebSnex (adresa e operatorit, ringarkimi për videon) dhe `during_tool_action` kërkesat e nisura ndërsa një veprim i WebSnex ndryshonte faqen.
+
+**Jashtë shfletuesit** (jo në HAR; të shënuara në `tool-actions.jsonl` dhe në regjistrin e auditimit):
+
+- NTP drejt serverit të zgjedhur, për kontrollin e orës (edhe kur niset programi);
+- DNS, whois dhe traceroute i sajtit fillestar, nëse aktivizohen (whois kalon përmes Tor kur përdoret Tor);
+- kontrolli i daljes Tor me check.torproject.org;
+- vula kohore RFC 3161: te TSA shkon vetëm gjurma e manifestit ose e vulës, asnjë përmbajtje;
+- shkarkimi i skedarit origjinal video, kur merret një video.
+
+Komponentët (Firefox ESR, Tor, Wireshark) shkarkohen vetëm kur operatori i kërkon nga skeda Komponentët.
+
+## 7. Praktika të mira dhe probleme të shpeshta
 
 - **Firefox ESR**: për marrje të përsëritshme, shkarkoni Firefox ESR te skeda Komponentët: versioni mbetet i fiksuar dhe shënohet në regjistër.
 - **Ora e kompjuterit**: nëse treguesi *ORA* është i verdhë ose i kuq, korrigjoni orën e Windows para marrjes.

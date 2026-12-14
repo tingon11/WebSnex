@@ -13,7 +13,8 @@ Deze handleiding beschrijft elk scherm en elke instelling en volgt daarna stap v
 3. [De configuratie](#3-de-configuratie)
 4. [Volledig voorbeeld: vastlegging van www.bbc.com](#4-volledig-voorbeeld-vastlegging-van-wwwbbccom)
 5. [Wat de zaakmap bevat](#5-wat-de-zaakmap-bevat)
-6. [Goede praktijken en veelvoorkomende problemen](#6-goede-praktijken-en-veelvoorkomende-problemen)
+6. [Wat WebSnex op de doelpagina doet](#6-wat-websnex-op-de-doelpagina-doet)
+7. [Goede praktijken en veelvoorkomende problemen](#7-goede-praktijken-en-veelvoorkomende-problemen)
 
 ## 1. Eerste start: taal en disclaimer
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             tijdstempel RFC 3161
       manifest.json.p7s             handtekening van de operator, indien ingeschakeld
+      tool-actions.jsonl            acties van WebSnex in de browser (opdrachten, scripts, tijden)
     reports\                        definitieve pdf-rapporten (zaak en sessies), met .sha256
     seal.json, .sha256, .tsr        verzegeling van de zaak
   _archivio\DEMO-001-2026\          na archivering: zip, vingerafdruk en fiche
@@ -387,7 +389,48 @@ Het schema vat samen hoe het bewijs wordt beschermd, van de acquisitie tot de co
 
 ![Hoe WebSnex het bewijs beschermt](../img/nl/31_schema_protezione.png)
 
-## 6. Goede praktijken en veelvoorkomende problemen
+## 6. Wat WebSnex op de doelpagina doet
+
+Webbewijs houdt stand als te onderscheiden is wat op de site stond en wat het programma deed. WebSnex legt dat op drie manieren vast: deze paragraaf somt alles op wat het doet; elke sessie bevat `tool-actions.jsonl`, met elke opdracht aan de browser (tijd tot op de milliseconde, tabblad, actie, SHA-256-hash en volledige tekst van elk script dat in de pagina is uitgevoerd); in de HAR zegt elk verzoek waar het vandaan komt. Het bestand komt in het sessiemanifest, wordt dus samen met het overige bewijs ondertekend en van een tijdstempel voorzien, en het sessierapport vat het samen in het hoofdstuk „Voetafdruk van het programma”.
+
+**Op de bezochte pagina**
+
+| Actie | Wanneer | Effect op de pagina |
+|---|---|---|
+| Lezen van adres, titel en tabblad op de voorgrond | bij elke vastlegging en elke paginalading | geen: leest `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Broncode van de pagina | op verzoek en, indien ingeschakeld, bij elke paginalading | geen: leest de DOM (`outerHTML`) |
+| Schermafbeelding van het zichtbare deel | op verzoek en, indien ingeschakeld, bij elke paginalading | geen: de browser maakt de afbeelding, geen script in de pagina |
+| Schermafbeelding van de hele pagina | op verzoek | **tijdelijk**, zie hieronder |
+| Openen van een adres | startadres of een adres getypt in het sessievenster | navigatie, zoals een door de gebruiker getypt adres |
+| Video-opname | op verzoek | **tijdelijk**, zie hieronder |
+
+*Hele pagina.* De pagina scrolt van boven tot het einde van de al geladen inhoud, één scherm tegelijk, met 600 ms wachttijd en tot 2,5 s voor zichtbare afbeeldingen. „Sticky”-elementen worden statisch en „fixed”-elementen (balken, chats, banners) worden vanaf het tweede scherm verborgen, met inline-stijlen. Aan het eind worden stijlen en scrollpositie hersteld; het aantal aangeraakte elementen staat in het auditlogboek en in het rapport. Scrollen kan de site meer inhoud laten laden (afbeeldingen die laden zodra ze zichtbaar worden, oneindig scrollen): dat zijn echte verzoeken van de site, veroorzaakt door het scrollen, en in de HAR dragen ze `during_tool_action`.
+
+*Video.* WebSnex tekent genummerde kaders over de video's zodat de operator kiest welke wordt opgenomen, en haalt ze daarna weg; het laadt de pagina opnieuw, zet de video naar het begin, zet het geluid aan en start hem. De opname (MediaRecorder) draait in een aparte JavaScript-wereld (sandbox) die de scripts van de pagina niet zien. Is het originele bestand bereikbaar, dan wordt het buiten de browser gedownload, via hetzelfde netwerkpad en met de cookies van de sessie.
+
+WebSnex klikt niet, vult geen formulieren in en accepteert geen banners: dat doet de operator in de browser, zoals een gebruiker.
+
+**Wat de site kan merken.** De forensische browser is Firefox ESR met een nieuw profiel: geen geschiedenis, geen eerdere cookies, cache uitgeschakeld indien gekozen, voorkeurstalen en venstergrootte uit de configuratie. Firefox die via WebDriver wordt bestuurd meldt `navigator.webdriver = true`, zoals de W3C-standaard voorschrijft: een site kan dus zien dat de browser geautomatiseerd is. WebSnex verbergt dat niet, omdat het daarvoor de browser zou moeten wijzigen.
+
+**In de HAR** heeft elke regel `_websnex.origin`:
+
+- `page`: verzoek van de bezochte pagina;
+- `websnex`: diensttabblad van WebSnex voor de controle van het openbare IP (op de achtergrond geopend en daarna gesloten, niet gekoppeld aan de pagina's van de HAR);
+- `browser`: verzoek van Firefox dat niet bij een tabblad hoort.
+
+Daarnaast markeert `initiated_by` de navigaties die via WebSnex zijn aangevraagd (adres van de operator, opnieuw laden voor de video) en `during_tool_action` de verzoeken die startten terwijl een WebSnex-actie de pagina wijzigde.
+
+**Buiten de browser** (niet in de HAR; vastgelegd in `tool-actions.jsonl` en in het auditlogboek):
+
+- NTP naar de gekozen server, voor de tijdcontrole (ook bij het starten van het programma);
+- DNS, whois en traceroute van de startsite, indien ingeschakeld (whois gaat via Tor als Tor wordt gebruikt);
+- controle van de Tor-uitgang met check.torproject.org;
+- RFC 3161-tijdstempel: naar de TSA gaat alleen de hash van het manifest of het zegel, geen inhoud;
+- download van het originele videobestand, bij een video-opname.
+
+De componenten (Firefox ESR, Tor, Wireshark) worden alleen gedownload als de operator erom vraagt in het tabblad Onderdelen.
+
+## 7. Goede praktijken en veelvoorkomende problemen
 
 - **Firefox ESR**: download voor reproduceerbare vastleggingen Firefox ESR op het tabblad Onderdelen: de versie blijft vast en wordt in het logboek genoteerd.
 - **Tijd van de pc**: als de indicator *TIJD* geel of rood is, corrigeer dan de Windows-klok voordat u vastlegt.

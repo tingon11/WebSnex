@@ -13,7 +13,8 @@ Questo manuale descrive ogni schermata e ogni impostazione, poi segue passo per 
 3. [La configurazione](#3-la-configurazione)
 4. [Esempio completo: acquisizione di www.bbc.com](#4-esempio-completo-acquisizione-di-wwwbbccom)
 5. [Che cosa c'è nella cartella del caso](#5-che-cosa-cè-nella-cartella-del-caso)
-6. [Buone pratiche e problemi frequenti](#6-buone-pratiche-e-problemi-frequenti)
+6. [Che cosa fa WebSnex sulla pagina](#6-che-cosa-fa-websnex-sulla-pagina)
+7. [Buone pratiche e problemi frequenti](#7-buone-pratiche-e-problemi-frequenti)
 
 ## 1. Prima apertura: lingua e disclaimer
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             marca temporale RFC 3161
       manifest.json.p7s             firma dell'operatore, se attiva
+      tool-actions.jsonl            azioni di WebSnex nel browser (comandi, script, orari)
     reports\                        report PDF finali (caso e sessioni), con .sha256
     seal.json, .sha256, .tsr        sigillo del caso
   _archivio\DEMO-001-2026\          dopo l'archiviazione: zip, impronta e scheda
@@ -387,7 +389,48 @@ Lo schema riassume come le prove vengono protette, dall'acquisizione alla verifi
 
 ![Come WebSnex protegge le prove](../img/it/31_schema_protezione.png)
 
-## 6. Buone pratiche e problemi frequenti
+## 6. Che cosa fa WebSnex sulla pagina
+
+Una prova web regge se si può distinguere ciò che c'era sul sito da ciò che ha fatto lo strumento. WebSnex lo documenta in tre modi: questa sezione elenca tutto ciò che fa; ogni sessione contiene `tool-actions.jsonl`, con ogni comando inviato al browser (ora al millisecondo, scheda, azione, impronta SHA-256 e testo completo di ogni script eseguito nella pagina); nel HAR ogni richiesta dice da dove viene. Il file entra nel manifest della sessione, quindi è firmato e marcato con le altre prove, e il report della sessione lo riassume nel capitolo «Impronta dello strumento».
+
+**Sulla pagina visitata**
+
+| Azione | Quando | Effetto sulla pagina |
+|---|---|---|
+| Lettura di indirizzo, titolo e scheda in primo piano | a ogni prova e a ogni pagina caricata | nessuno: legge `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Sorgente della pagina | su richiesta e, se attivo, a ogni pagina caricata | nessuno: legge il DOM (`outerHTML`) |
+| Istantanea dell'area visibile | su richiesta e, se attivo, a ogni pagina caricata | nessuno: l'immagine la produce il browser, senza script nella pagina |
+| Istantanea della pagina intera | su richiesta | **temporaneo**, vedi sotto |
+| Apertura di un indirizzo | indirizzo di partenza o indirizzo digitato nella finestra della sessione | navigazione, come un indirizzo digitato dall'utente |
+| Acquisizione di un video | su richiesta | **temporaneo**, vedi sotto |
+
+*Pagina intera.* La pagina scorre dall'alto fino in fondo al contenuto già caricato, una schermata alla volta, con 600 ms di attesa e fino a 2,5 s per le immagini visibili. Gli elementi «sticky» diventano statici e quelli «fixed» (barre, chat, banner) vengono nascosti dalla seconda schermata in poi, con stili in linea. Alla fine stili e posizione di scorrimento tornano come prima; il numero di elementi toccati è nel registro di audit e nel report. Lo scorrimento può far caricare al sito altri contenuti (immagini caricate quando diventano visibili, scorrimento infinito): sono richieste vere del sito, provocate dallo scorrimento, e nel HAR hanno `during_tool_action`.
+
+*Video.* WebSnex disegna riquadri numerati sopra i video perché l'operatore scelga quale acquisire, poi li toglie; ricarica la pagina, riporta il video all'inizio, attiva l'audio e lo avvia. La registrazione (MediaRecorder) gira in un mondo JavaScript separato (sandbox), che gli script della pagina non vedono. Se il file originale è raggiungibile, lo scarica fuori dal browser, con lo stesso percorso di rete e i cookie della sessione.
+
+WebSnex non clicca, non compila moduli e non accetta banner: lo fa l'operatore nel browser, come farebbe un utente.
+
+**Che cosa può notare il sito.** Il browser forense è Firefox ESR con un profilo nuovo: nessuna cronologia, nessun cookie precedente, cache disattivata se scelto, lingue preferite e dimensioni della finestra prese dalla configurazione. Firefox guidato con WebDriver espone `navigator.webdriver = true`, come prevede lo standard W3C: un sito può quindi capire che il browser è automatizzato. WebSnex non lo nasconde, perché per nasconderlo dovrebbe alterare il browser.
+
+**Nel HAR** ogni voce ha `_websnex.origin`:
+
+- `page`: richiesta della pagina visitata;
+- `websnex`: scheda di servizio di WebSnex per il controllo dell'IP pubblico (aperta in background e poi chiusa, non collegata alle pagine del HAR);
+- `browser`: richiesta di Firefox non legata a una scheda.
+
+Inoltre `initiated_by` indica le navigazioni chieste tramite WebSnex (indirizzo dell'operatore, ricaricamento per il video) e `during_tool_action` le richieste partite mentre un'azione di WebSnex modificava la pagina.
+
+**Fuori dal browser** (non nel HAR; annotate in `tool-actions.jsonl` e nel registro di audit):
+
+- NTP verso il server scelto, per il controllo dell'ora (anche all'avvio del programma);
+- DNS, whois e traceroute del sito di partenza, se attivi (whois passa da Tor quando si usa Tor);
+- controllo dell'uscita Tor con check.torproject.org;
+- marca temporale RFC 3161: alla TSA va solo l'impronta del manifest o del sigillo, nessun contenuto;
+- download del file video originale, quando si acquisisce un video.
+
+I componenti (Firefox ESR, Tor, Wireshark) si scaricano solo quando l'operatore lo chiede dalla scheda Componenti.
+
+## 7. Buone pratiche e problemi frequenti
 
 - **Firefox ESR**: per acquisizioni ripetibili scarica Firefox ESR dalla scheda Componenti: la versione resta fissa e viene annotata nel registro.
 - **Ora del PC**: se la spia *ORA* è gialla o rossa, correggi l'orologio di Windows prima di acquisire.

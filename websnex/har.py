@@ -6,6 +6,12 @@ Fonti (tutte nella cartella network/ della sessione, ognuna con la sua impronta 
     http-bodies.jsonl   contenuti delle risposte (e dei corpi delle richieste) raccolti dal browser durante
                         la sessione con network.addDataCollector, se la versione di Firefox lo consente
 
+Ogni voce dice chi ha originato la richiesta (_websnex.origin): "page" la pagina visitata, "websnex" una scheda di
+servizio di WebSnex (controllo dell'IP pubblico), "browser" Firefox stesso senza scheda. Con "initiated_by" la
+navigazione chiesta tramite WebSnex (indirizzo dell'operatore, ricaricamento per il video) e con
+"during_tool_action" le richieste partite mentre un'azione di WebSnex modificava la pagina (per esempio le immagini
+caricate dallo scorrimento della pagina intera); azioni e orari sono in tool-actions.jsonl.
+
 Il HAR e' quindi una vista derivata, ricostruibile in ogni momento dalle due fonti sigillate: non aggiunge
 nulla che non sia gia' nel registro. Campi propri di WebSnex con il prefisso "_" come previsto dalla specifica.
 Il file si apre negli strumenti per sviluppatori di Firefox e Chrome, in Fiddler, Charles, HAR Analyzer...
@@ -147,7 +153,9 @@ def _body(f, idx: dict, rid, kind: str, rc: int):
 
 def build(http_log: str, bodies: str, out_path: str, meta: dict) -> dict:
     """Scrive out_path (HAR 1.2). meta: websnex_version, firefox_version, case_number, session,
-    top_contexts, service_contexts (insiemi), loads ({navigazione: ms}). Ritorna i conteggi per il registro di audit."""
+    top_contexts, service_contexts (insiemi), loads ({navigazione: ms}), tool_intervals (azioni di WebSnex che
+    possono provocare traffico: id, action, effect, t0, t1 in ms), tool_navigations ({navigazione: azione}).
+    Ritorna i conteggi per il registro di audit."""
     reqs: dict[tuple, dict] = {}
     order: list[tuple] = []
     with open(http_log, encoding="utf-8") as f:
@@ -206,7 +214,23 @@ def build(http_log: str, bodies: str, out_path: str, meta: dict) -> dict:
         return best or any_best
 
     stats = {"entries": 0, "pages": len(pages), "responses": 0, "errors": 0, "incomplete": 0,
-             "bodies": 0, "request_bodies": 0}
+             "bodies": 0, "request_bodies": 0, "origin_page": 0, "origin_websnex": 0, "origin_browser": 0,
+             "initiated_by_websnex": 0, "during_tool_action": 0}
+    intervals = sorted(meta.get("tool_intervals") or [], key=lambda i: i["t0"])
+    tool_navs = meta.get("tool_navigations") or {}
+
+    def origin_of(p: dict, ts) -> dict:
+        ctx = p.get("context")
+        out = {"origin": "websnex" if ctx in skip else ("page" if ctx else "browser")}
+        nav = p.get("navigation")
+        if nav in tool_navs:
+            out["initiated_by"] = {"action": tool_navs[nav].get("action"), "action_id": tool_navs[nav].get("id")}
+        if out["origin"] == "page" and ts:
+            for i in intervals:
+                if i["effect"] != "websnex_tab" and i["t0"] <= ts <= i["t1"]:
+                    out["during_tool_action"] = {"action": i["action"], "action_id": i["id"]}
+                    break
+        return out
     idx = _bodies_index(bodies)
     bf = open(bodies, "rb") if idx else None
     tmp = out_path + ".tmp"
@@ -282,13 +306,17 @@ def build(http_log: str, bodies: str, out_path: str, meta: dict) -> dict:
                             "httpVersion": proto, "cookies": _cookies_resp(resp_headers), "headers": resp_headers,
                             "content": content, "redirectURL": redirect,
                             "headersSize": _num(rs.get("headersSize")), "bodySize": _num(rs.get("bodySize"))}
+                orig = origin_of(base, ts0)
+                stats["origin_" + orig["origin"]] += 1
+                stats["initiated_by_websnex"] += "initiated_by" in orig
+                stats["during_tool_action"] += "during_tool_action" in orig
                 entry = {"startedDateTime": _iso(ts0), "time": total, "request": request, "response": response,
                          "cache": {}, "timings": timings,
-                         "_websnex": {"request_id": key[0], "redirect_count": key[1], "context": base.get("context"),
+                         "_websnex": {**orig, "request_id": key[0], "redirect_count": key[1], "context": base.get("context"),
                                       "navigation": base.get("navigation"), "logged_utc": slot.get("utc"),
                                       **({"from_cache": True} if rs.get("fromCache") else {}),
                                       **({"bytes_received": rs["bytesReceived"]} if "bytesReceived" in rs else {})}}
-                ref = pageref(base)
+                ref = pageref(base) if orig["origin"] == "page" else ""
                 if ref:
                     entry["pageref"] = ref
                 if err:

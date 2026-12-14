@@ -111,6 +111,34 @@ ricontrollate alla chiusura del caso e da "Verifica il sigillo". Si verificano a
 
 Librerie: `cryptography` (Apache-2.0 / BSD-3-Clause) e `asn1crypto` (MIT).
 
+## Che cosa fa WebSnex sulla pagina (impronta dello strumento)
+
+Ogni sessione scrive `tool-actions.jsonl`: ogni comando WebDriver BiDi inviato al browser forense, con l'ora al
+millisecondo, la scheda, l'azione di WebSnex che l'ha chiesto e, per gli script eseguiti nella pagina, l'impronta
+SHA-256 e il testo completo. Il file entra nel manifest della sessione (firmato e marcato) ed è riassunto nel report
+della sessione («Impronta dello strumento»).
+
+- **Sola lettura** (la pagina non cambia): indirizzo e titolo, scheda in primo piano (`document.visibilityState`,
+  `document.hasFocus()`), sorgente (`outerHTML`). Le istantanee dell'area visibile le rende il browser, senza script
+  nella pagina.
+- **Modifiche temporanee, poi ripristinate**: l'istantanea della pagina intera fa scorrere la pagina una schermata
+  alla volta, rende statici gli elementi `sticky` e nasconde i `fixed` dopo la prima schermata (stili in linea),
+  poi ripristina stili e posizione; i conteggi vanno nel registro di audit. L'acquisizione video disegna i riquadri
+  di scelta (poi li toglie), ricarica la pagina, riporta il video all'inizio, attiva l'audio, lo avvia e lo registra
+  in un sandbox JavaScript separato.
+- **Navigazione**: solo l'indirizzo di partenza e quelli digitati dall'operatore. WebSnex non clicca, non compila
+  moduli e non accetta banner.
+- **Rilevabile**: Firefox guidato con WebDriver espone `navigator.webdriver = true` (standard W3C); il profilo è
+  nuovo, con le lingue e la finestra della configurazione. WebSnex non lo nasconde.
+- **HAR**: ogni voce ha `_websnex.origin` (`page`, `websnex` per la scheda di servizio dell'IP pubblico, `browser`
+  per le richieste di Firefox senza scheda), più `initiated_by` per le navigazioni chieste tramite WebSnex e
+  `during_tool_action` per le richieste partite mentre un'azione di WebSnex modificava la pagina (per esempio le
+  immagini caricate dallo scorrimento della pagina intera).
+- **Fuori dal browser** (non nel HAR, annotate nel registro): NTP, DNS/whois/traceroute del sito di partenza,
+  controllo dell'uscita Tor, marche temporali RFC 3161 (solo l'impronta), download del file video originale.
+
+Dettagli nella sezione 6 del manuale.
+
 ## Licenza
 
 Copyright (C) 2026 Andrea Cumini - [www.osintinfo.net](https://www.osintinfo.net)

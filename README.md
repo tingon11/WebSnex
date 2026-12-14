@@ -151,6 +151,33 @@ Before browsing WebSnex records the public exit IP, DNS, whois and traceroute of
 skip DNS, whois and traceroute. The optional packet copy (pcapng, Windows pktmon, no Npcap) contains only the
 forensic browser's traffic and needs administrator rights.
 
+## What WebSnex does on the target page (tool footprint)
+
+Every session writes `tool-actions.jsonl`: each WebDriver BiDi command sent to the forensic browser, with the time
+to the millisecond, the tab, the WebSnex action that issued it and, for scripts run in the page, the SHA-256 hash and
+full source. The file is hashed into the session manifest (signed and timestamped) and summarised in the session
+report ("Tool footprint").
+
+- **Read-only** (no change to the page): address and title, foreground tab (`document.visibilityState`,
+  `document.hasFocus()`), page source (`outerHTML`). Screenshots of the visible area are rendered by the browser,
+  with no script in the page.
+- **Temporary changes, then restored**: the full-page screenshot scrolls the page one screen at a time, makes
+  `sticky` elements static and hides `fixed` ones after the first screen (inline styles), then restores styles and
+  scroll position; the counts go into the audit log. Video capture draws selection boxes (then removes them),
+  reloads the page, rewinds, unmutes and plays the video, and records it in a separate JavaScript sandbox.
+- **Navigation**: only the start address and addresses the operator types. WebSnex never clicks, fills forms or
+  accepts banners.
+- **Detectable**: Firefox driven by WebDriver reports `navigator.webdriver = true` (W3C standard); the profile is
+  new, with the configured languages and window size. WebSnex does not hide this.
+- **HAR**: every entry has `_websnex.origin` (`page`, `websnex` for the public-IP service tab, `browser` for
+  Firefox requests without a tab), plus `initiated_by` for navigations requested through WebSnex and
+  `during_tool_action` for requests started while a WebSnex action was changing the page (e.g. lazy images loaded by
+  the full-page scroll).
+- **Outside the browser** (not in the HAR, recorded in the log): NTP, DNS/whois/traceroute of the start site, Tor
+  exit check, RFC 3161 timestamp requests (hash only), download of an original video file.
+
+Details in section 6 of the manual.
+
 ## License
 
 Copyright (C) 2026 Andrea Cumini - [www.osintinfo.net](https://www.osintinfo.net)

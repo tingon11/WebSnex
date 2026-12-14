@@ -13,7 +13,8 @@ Ce manuel décrit chaque écran et chaque réglage, puis suit pas à pas une acq
 3. [La configuration](#3-la-configuration)
 4. [Exemple complet : acquisition de www.bbc.com](#4-exemple-complet--acquisition-de-wwwbbccom)
 5. [Contenu du dossier](#5-contenu-du-dossier)
-6. [Bonnes pratiques et problèmes fréquents](#6-bonnes-pratiques-et-problèmes-fréquents)
+6. [Ce que WebSnex fait sur la page cible](#6-ce-que-websnex-fait-sur-la-page-cible)
+7. [Bonnes pratiques et problèmes fréquents](#7-bonnes-pratiques-et-problèmes-fréquents)
 
 ## 1. Premier démarrage : langue et avertissement
 
@@ -375,6 +376,7 @@ cases\
       manifest.json.sha256
       manifest.json.tsr             horodatage RFC 3161
       manifest.json.p7s             signature de l'opérateur, si activée
+      tool-actions.jsonl            actions de WebSnex dans le navigateur (commandes, scripts, heures)
     reports\                        rapports PDF définitifs (dossier et sessions), avec .sha256
     seal.json, .sha256, .tsr        scellé du dossier
   _archivio\DEMO-001-2026\          après l'archivage : zip, empreinte et fiche
@@ -387,7 +389,48 @@ Le schéma résume la protection des preuves, de l'acquisition à la vérificati
 
 ![Comment WebSnex protège les preuves](../img/fr/31_schema_protezione.png)
 
-## 6. Bonnes pratiques et problèmes fréquents
+## 6. Ce que WebSnex fait sur la page cible
+
+Une preuve web tient si l'on peut distinguer ce qui était sur le site de ce qu'a fait l'outil. WebSnex le documente de trois façons : cette section énumère tout ce qu'il fait ; chaque session contient `tool-actions.jsonl`, avec chaque commande envoyée au navigateur (heure à la milliseconde, onglet, action, empreinte SHA-256 et texte complet de chaque script exécuté dans la page) ; dans le HAR, chaque requête indique son origine. Le fichier entre dans le manifeste de la session, il est donc signé et horodaté avec les autres preuves, et le rapport de session le résume dans le chapitre « Empreinte de l'outil ».
+
+**Sur la page visitée**
+
+| Action | Quand | Effet sur la page |
+|---|---|---|
+| Lecture de l'adresse, du titre et de l'onglet au premier plan | à chaque capture et à chaque chargement de page | aucun : lit `location.href`, `document.title`, `document.visibilityState`, `document.hasFocus()` |
+| Source de la page | sur demande et, si activé, à chaque chargement de page | aucun : lit le DOM (`outerHTML`) |
+| Capture de la zone visible | sur demande et, si activé, à chaque chargement de page | aucun : l'image est produite par le navigateur, sans script dans la page |
+| Capture de la page entière | sur demande | **temporaire**, voir ci-dessous |
+| Ouverture d'une adresse | adresse de départ ou adresse saisie dans la fenêtre de session | navigation, comme une adresse saisie par l'utilisateur |
+| Capture vidéo | sur demande | **temporaire**, voir ci-dessous |
+
+*Page entière.* La page défile du haut jusqu'à la fin du contenu déjà chargé, un écran à la fois, avec 600 ms d'attente et jusqu'à 2,5 s pour les images visibles. Les éléments « sticky » deviennent statiques et les éléments « fixed » (barres, chats, bannières) sont masqués à partir du deuxième écran, avec des styles en ligne. À la fin, les styles et la position de défilement sont rétablis ; le nombre d'éléments touchés figure dans le journal d'audit et dans le rapport. Le défilement peut amener le site à charger d'autres contenus (images chargées quand elles deviennent visibles, défilement infini) : ce sont de vraies requêtes du site, provoquées par le défilement, et dans le HAR elles portent `during_tool_action`.
+
+*Vidéo.* WebSnex dessine des cadres numérotés sur les vidéos pour que l'opérateur choisisse laquelle capturer, puis les retire ; il recharge la page, ramène la vidéo au début, active le son et la lance. L'enregistrement (MediaRecorder) s'exécute dans un monde JavaScript séparé (sandbox), que les scripts de la page ne voient pas. Si le fichier original est accessible, il est téléchargé hors du navigateur, par le même chemin réseau et avec les cookies de la session.
+
+WebSnex ne clique pas, ne remplit pas de formulaires et n'accepte pas de bannières : c'est l'opérateur qui le fait dans le navigateur, comme un utilisateur.
+
+**Ce que le site peut remarquer.** Le navigateur forensique est Firefox ESR avec un profil neuf : aucun historique, aucun cookie antérieur, cache désactivé si choisi, langues préférées et taille de fenêtre issues de la configuration. Firefox piloté par WebDriver expose `navigator.webdriver = true`, comme l'exige la norme W3C : un site peut donc savoir que le navigateur est automatisé. WebSnex ne le cache pas, car il faudrait pour cela modifier le navigateur.
+
+**Dans le HAR**, chaque entrée porte `_websnex.origin` :
+
+- `page` : requête de la page visitée ;
+- `websnex` : onglet de service de WebSnex pour le contrôle de l'IP publique (ouvert en arrière-plan puis fermé, non rattaché aux pages du HAR) ;
+- `browser` : requête de Firefox non liée à un onglet.
+
+En outre, `initiated_by` signale les navigations demandées via WebSnex (adresse de l'opérateur, rechargement pour la vidéo) et `during_tool_action` les requêtes lancées pendant qu'une action de WebSnex modifiait la page.
+
+**Hors du navigateur** (pas dans le HAR ; consignées dans `tool-actions.jsonl` et dans le journal d'audit) :
+
+- NTP vers le serveur choisi, pour le contrôle de l'heure (aussi au démarrage du programme) ;
+- DNS, whois et traceroute du site de départ, si activés (whois passe par Tor quand Tor est utilisé) ;
+- contrôle de la sortie Tor avec check.torproject.org ;
+- horodatage RFC 3161 : seule l'empreinte du manifeste ou du sceau est envoyée à la TSA, aucun contenu ;
+- téléchargement du fichier vidéo original, lors d'une capture vidéo.
+
+Les composants (Firefox ESR, Tor, Wireshark) ne sont téléchargés que si l'opérateur le demande dans l'onglet Composants.
+
+## 7. Bonnes pratiques et problèmes fréquents
 
 - **Firefox ESR** : pour des acquisitions reproductibles, téléchargez Firefox ESR dans l'onglet Composants : la version reste fixe et est consignée dans le journal.
 - **Heure du PC** : si le voyant *HEURE* est jaune ou rouge, corrigez l'horloge de Windows avant d'acquérir.

@@ -653,6 +653,8 @@ class VideoJob:
             tmp = os.path.join(a.case_dir, "video", a._next_name("video-originale.part"))
             os.makedirs(os.path.dirname(tmp), exist_ok=True)
             a.log(tr("livello 1: download del file originale {x} ({route_txt})", x=src[:120], route_txt=route_txt))
+            a._external("video_original_download", src[:2000], protocol="HTTP(S)", route=route_txt,
+                        purpose="original video file, outside the browser")
             t0, utc0 = time.time(), now()[0]
             try:
                 info = download(src, tmp, headers, route, lambda: self.stopping)
