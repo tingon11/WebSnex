@@ -383,6 +383,10 @@ cases\
 
 Ogni riga di `audit.jsonl` contiene ora UTC e locale, sessione, operatore, nome del PC, utente di Windows, una descrizione leggibile dell'operazione e l'impronta della riga precedente. I report PDF riportano dati del caso, operatore, configurazione usata, rilievi di rete, elenco delle prove con le impronte, registro di audit completo, esito di marca temporale e firma.
 
+Lo schema riassume come le prove vengono protette, dall'acquisizione alla verifica di chi riceve il caso:
+
+![Come WebSnex protegge le prove](../img/it/31_schema_protezione.png)
+
 ## 6. Buone pratiche e problemi frequenti
 
 - **Firefox ESR**: per acquisizioni ripetibili scarica Firefox ESR dalla scheda Componenti: la versione resta fissa e viene annotata nel registro.

@@ -383,6 +383,10 @@ cases\
 
 Chaque ligne de `audit.jsonl` contient l'heure UTC et locale, la session, l'opérateur, le nom du PC, l'utilisateur Windows, une description lisible de l'opération et l'empreinte de la ligne précédente. Les rapports PDF reprennent les données du dossier, l'opérateur, la configuration utilisée, les relevés réseau, la liste des preuves avec leurs empreintes, le journal d'audit complet et le résultat de l'horodatage et de la signature.
 
+Le schéma résume la protection des preuves, de l'acquisition à la vérification par le destinataire du dossier :
+
+![Comment WebSnex protège les preuves](../img/fr/31_schema_protezione.png)
+
 ## 6. Bonnes pratiques et problèmes fréquents
 
 - **Firefox ESR** : pour des acquisitions reproductibles, téléchargez Firefox ESR dans l'onglet Composants : la version reste fixe et est consignée dans le journal.

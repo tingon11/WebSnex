@@ -383,6 +383,10 @@ cases\
 
 Every line of `audit.jsonl` holds UTC and local time, session, operator, PC name, Windows user, a readable description of the operation and the hash of the previous line. The PDF reports contain the case details, operator, configuration used, network surveys, the list of evidence with hashes, the full audit log and the result of timestamp and signature.
 
+The diagram sums up how the evidence is protected, from acquisition to verification by whoever receives the case:
+
+![How WebSnex protects the evidence](../img/en/31_schema_protezione.png)
+
 ## 6. Good practice and common problems
 
 - **Firefox ESR**: for repeatable captures download Firefox ESR from the Components tab: the version stays fixed and is recorded in the log.

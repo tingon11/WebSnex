@@ -383,6 +383,10 @@ cases\
 
 Çdo rresht i `audit.jsonl` përmban orën UTC dhe lokale, seancën, operatorin, emrin e kompjuterit, përdoruesin e Windows, një përshkrim të lexueshëm të veprimit dhe gjurmën e rreshtit të mëparshëm. Raportet PDF përmbajnë të dhënat e çështjes, operatorin, konfigurimin e përdorur, regjistrimet e rrjetit, listën e provave me gjurmët, regjistrin e plotë të auditimit dhe rezultatin e vulës kohore dhe të nënshkrimit.
 
+Skema përmbledh si mbrohen provat, nga marrja deri te verifikimi nga ai që e merr çështjen:
+
+![Si i mbron WebSnex provat]({IMG}/31_schema_protezione.png)
+
 ## 6. Praktika të mira dhe probleme të shpeshta
 
 - **Firefox ESR**: për marrje të përsëritshme, shkarkoni Firefox ESR te skeda [[=Componenti]]: versioni mbetet i fiksuar dhe shënohet në regjistër.

@@ -383,6 +383,10 @@ cases\
 
 Cada línea de `audit.jsonl` contiene la hora UTC y local, la sesión, el operador, el nombre del PC, el usuario de Windows, una descripción legible de la operación y la huella de la línea anterior. Los informes PDF recogen los datos del caso, el operador, la configuración utilizada, los registros de red, la lista de pruebas con sus huellas, el registro de auditoría completo y el resultado del sello de tiempo y de la firma.
 
+El esquema resume cómo se protegen las pruebas, desde la adquisición hasta la verificación por quien recibe el caso:
+
+![Cómo protege WebSnex las pruebas](../img/es/31_schema_protezione.png)
+
 ## 6. Buenas prácticas y problemas frecuentes
 
 - **Firefox ESR**: para adquisiciones reproducibles, descargue Firefox ESR en la pestaña Componentes: la versión queda fija y se anota en el registro.

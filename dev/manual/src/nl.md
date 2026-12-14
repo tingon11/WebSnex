@@ -383,6 +383,10 @@ cases\
 
 Elke regel van `audit.jsonl` bevat de UTC- en lokale tijd, de sessie, de operator, de naam van de pc, de Windows-gebruiker, een leesbare beschrijving van de handeling en de vingerafdruk van de vorige regel. De pdf-rapporten bevatten de gegevens van de zaak, de operator, de gebruikte configuratie, de netwerkopnames, de lijst van bewijsstukken met vingerafdrukken, het volledige auditlogboek en het resultaat van tijdstempel en handtekening.
 
+Het schema vat samen hoe het bewijs wordt beschermd, van de acquisitie tot de controle door wie de zaak ontvangt:
+
+![Hoe WebSnex het bewijs beschermt]({IMG}/31_schema_protezione.png)
+
 ## 6. Goede praktijken en veelvoorkomende problemen
 
 - **Firefox ESR**: download voor reproduceerbare vastleggingen Firefox ESR op het tabblad [[=Componenti]]: de versie blijft vast en wordt in het logboek genoteerd.

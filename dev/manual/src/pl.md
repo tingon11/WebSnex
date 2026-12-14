@@ -383,6 +383,10 @@ cases\
 
 Każdy wiersz `audit.jsonl` zawiera godzinę UTC i lokalną, sesję, operatora, nazwę komputera, użytkownika Windows, czytelny opis czynności i skrót poprzedniego wiersza. Raporty PDF zawierają dane sprawy, operatora, użytą konfigurację, zapisy sieciowe, listę dowodów ze skrótami, pełny dziennik audytu oraz wynik znacznika czasu i podpisu.
 
+Schemat podsumowuje, jak chronione są dowody, od pozyskania do weryfikacji przez odbiorcę sprawy:
+
+![Jak WebSnex chroni dowody]({IMG}/31_schema_protezione.png)
+
 ## 6. Dobre praktyki i częste problemy
 
 - **Firefox ESR**: dla powtarzalnych zabezpieczeń pobierz Firefoksa ESR na karcie [[=Componenti]]: wersja pozostaje stała i jest zapisywana w dzienniku.

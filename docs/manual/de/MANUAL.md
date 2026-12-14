@@ -383,6 +383,10 @@ cases\
 
 Jede Zeile von `audit.jsonl` enthält UTC- und Ortszeit, Sitzung, Bediener, PC-Namen, Windows-Benutzer, eine lesbare Beschreibung des Vorgangs und den Hashwert der vorherigen Zeile. Die PDF-Berichte enthalten Falldaten, Bediener, verwendete Konfiguration, Netzwerkerhebungen, die Liste der Beweismittel mit Hashwerten, das vollständige Audit-Protokoll sowie das Ergebnis von Zeitstempel und Signatur.
 
+Das Schema fasst zusammen, wie die Beweise geschützt werden, von der Erfassung bis zur Prüfung durch den Empfänger des Falls:
+
+![Wie WebSnex die Beweise schützt](../img/de/31_schema_protezione.png)
+
 ## 6. Bewährte Vorgehensweisen und häufige Probleme
 
 - **Firefox ESR**: Für wiederholbare Sicherungen laden Sie Firefox ESR im Reiter Komponenten herunter: Die Version bleibt fest und wird protokolliert.
