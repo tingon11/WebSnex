@@ -408,6 +408,7 @@ def _check_tsr(resp, digest: bytes, nonce: int | None = None) -> dict:
             raise PkiError(tr("la marca è fuori dal periodo di validità del certificato della TSA"))
         res["tsa_certificate"] = cert_info(tsa)
         res["chain"] = _chain(tsa, chk["pool"])
+        res["anchor"] = _anchor(tsa, chk["pool"])
         res["signature_algorithm"] = f'{chk["signature_algorithm"]} / {chk["digest_algorithm"]}'
         res["trust_note"] = (tr("firma della TSA verificata con il certificato incluso nel token; la fiducia nella "
                              "radice della TSA va confermata con il suo certificato pubblicato"))
@@ -529,6 +530,7 @@ def verify_signature(data_path: str, p7s_path: str | None = None) -> dict:
         signer = chk["signer"]
         res["signer"] = cert_info(signer)
         res["chain"] = _chain(signer, chk["pool"])
+        res["anchor"] = _anchor(signer, chk["pool"])
         res["signature_algorithm"] = f'{chk["signature_algorithm"]} / {chk["digest_algorithm"]}'
         st = chk["signing_time"]
         if st is not None:
@@ -552,8 +554,111 @@ def describe_check(kind: str, r: dict) -> str:
         return tr("{kind}: verifica non eseguita ({error})", kind=kind, error=r.get('error', ''))
     if not r.get("ok"):
         return tr("{kind} NON valida: {error}", kind=kind, error=r.get('error', ''))
-    if kind.startswith("marca"):
+    if "gen_time_utc" in r or "tsr_sha256" in r:          # marca temporale (kind arriva già tradotto)
         tsa = (r.get("tsa_certificate") or {}).get("subject_cn") or r.get("tsa_name", "")
         return tr("{kind} valida: {gen_time_utc} · TSA {tsa} · seriale {serial}", kind=kind, gen_time_utc=r.get('gen_time_utc', ''), tsa=tsa, serial=r.get('serial', ''))
     s = r.get("signer") or {}
     return tr("{kind} valida: {subject_cn} (emesso da {issuer_cn}, seriale {serial})", kind=kind, subject_cn=s.get('subject_cn', ''), issuer_cn=s.get('issuer_cn', ''), serial=s.get('serial', ''))
+
+
+# ====================================================================== radici fidate (verifica offline)
+TRUST_DIRNAME = "trust"     # accanto a WebSnex: certificati radice aggiuntivi (.pem .crt .cer), es. quello di FreeTSA
+_trust_cache: list | None = None
+
+
+def trust_dirs() -> list[str]:
+    from .paths import BUNDLE_DIR, HOME_DIR
+    return list(dict.fromkeys([os.path.join(HOME_DIR, TRUST_DIRNAME), os.path.join(BUNDLE_DIR, TRUST_DIRNAME)]))
+
+
+def _load_certs(blob: bytes) -> list:
+    import warnings
+    with warnings.catch_warnings():               # alcuni certificati di Windows hanno seriali non conformi
+        warnings.simplefilter("ignore")
+        return _load_certs_raw(blob)
+
+
+def _load_certs_raw(blob: bytes) -> list:
+    if b"-----BEGIN" in blob:
+        try:
+            return list(x509.load_pem_x509_certificates(blob))
+        except ValueError:
+            return []
+    try:
+        return [x509.load_der_x509_certificate(blob)]
+    except ValueError:
+        return []
+
+
+def trust_store() -> list[tuple]:
+    """Certificati letti solo da disco (nessun accesso alla rete): archivio dei certificati di Windows e la
+    cartella trust/. [(certificato, origine, è_radice_fidata)]; le CA intermedie servono solo a completare la catena."""
+    global _trust_cache
+    if _trust_cache is not None:
+        return _trust_cache
+    out: list[tuple] = []
+    if os.name == "nt":
+        import ssl
+        for store, label, anchor in (("ROOT", tr("radici fidate di Windows"), True),
+                                     ("CA", tr("CA intermedie di Windows"), False)):
+            try:
+                for der, enc, _trust in ssl.enum_certificates(store):  # type: ignore[attr-defined]
+                    if enc == "x509_asn":
+                        out += [(c, label, anchor) for c in _load_certs(der)]
+            except (OSError, AttributeError):
+                pass
+    for d in trust_dirs():
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            if n.lower().endswith((".pem", ".crt", ".cer", ".der")):
+                try:
+                    out += [(c, tr("cartella {d}", d=d), True) for c in _load_certs(_read(os.path.join(d, n)))]
+                except OSError:
+                    pass
+    _trust_cache = out
+    return out
+
+
+def _anchor(signer, pool: list) -> dict:
+    """Collega il certificato a una radice fidata (trust_store) verificando ogni firma della catena, con i
+    certificati inclusi e quelli del computer. {'trusted': True/False, 'root', 'source'}.
+    Niente rete, quindi nessun controllo di revoca (CRL/OCSP)."""
+    store = trust_store()
+    anchors = {c.fingerprint(hashes.SHA256()): src for c, src, is_anchor in store if is_anchor}
+    cands = list(pool) + [c for c, _s, _a in store]
+    cur, seen = signer, set()
+    while True:
+        fp = cur.fingerprint(hashes.SHA256())
+        if fp in anchors:
+            return {"trusted": True, "root": _name(cur.subject, short=True), "source": anchors[fp]}
+        if fp in seen or cur.subject == cur.issuer:
+            return {"trusted": False, "root": _name(cur.subject, short=True), "source": ""}
+        seen.add(fp)
+        nxt = None
+        for p in cands:
+            if p.subject == cur.issuer and p.fingerprint(hashes.SHA256()) != fp:
+                try:
+                    cur.verify_directly_issued_by(p)
+                    nxt = p
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+        if nxt is None:
+            return {"trusted": False, "root": _name(cur.issuer, short=True), "source": ""}
+        cur = nxt
+
+
+def describe_anchor(kind: str, r: dict) -> str:
+    """Una riga sulla fiducia nel certificato (radice fidata trovata sul computer, senza rete)."""
+    a = r.get("anchor") or {}
+    if not r.get("ok") or not a:
+        return ""
+    if a.get("trusted"):
+        return tr("{kind}: certificato collegato alla radice fidata «{root}» ({source})", kind=kind,
+                  root=a.get("root", ""), source=a.get("source", ""))
+    return tr("{kind}: radice «{root}» non presente tra i certificati fidati di questo computer: crittografia "
+              "valida, ma l'identità va confermata con il certificato pubblicato (o aggiungendolo alla cartella "
+              "trust)", kind=kind, root=a.get("root", ""))

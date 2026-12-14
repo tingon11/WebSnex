@@ -390,4 +390,5 @@ Każdy wiersz `audit.jsonl` zawiera godzinę UTC i lokalną, sesję, operatora, 
 - **TSA niedostępna**: sesja i tak się zamyka; zamów znacznik później przyciskiem «Brakujący znacznik czasu».
 - **Język**: można go zmienić tylko przy zamkniętej przeglądarce śledczej.
 - **Eksport**: aby przekazać sprawę, użyj «Eksportuj (zip + skrót)…»: do pliku zip dołączany jest jego skrót i poświadczenie PDF.
+- **Weryfikacja otrzymanej sprawy**: odbiorca otwiera kartę Sprawy, naciska «Zweryfikuj otrzymaną sprawę…» i wybiera plik zip (z jego `.sha256` i poświadczeniem PDF obok). Bez sieci WebSnex ponownie sprawdza skrót pliku zip i porównuje go z poświadczeniem, następnie `seal.json`, łańcuch dziennika audytu, skrót każdego pliku, manifesty sesji z podpisem i znacznikiem czasu RFC 3161, oraz wiąże certyfikaty z zaufanymi certyfikatami głównymi Windows lub z folderem `trust` obok programu (gdzie można dodać na przykład certyfikat główny TSA). Wynik jest zielony lub czerwony, ze szczegółami; unieważnienia certyfikatów (CRL/OCSP) nie da się sprawdzić bez sieci.
 - **Przenośność**: skopiuj cały folder programu; sprawy podążają za miejscem wskazanym w Miejsce docelowe.

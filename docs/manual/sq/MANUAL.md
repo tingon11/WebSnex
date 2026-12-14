@@ -390,4 +390,5 @@ cases\
 - **TSA e paarritshme**: seanca mbyllet njësoj; kërkojeni vulën më vonë me «Vulë kohore që mungon».
 - **Gjuha**: ndryshohet vetëm me shfletuesin forenzik të mbyllur.
 - **Eksportimi**: për të dorëzuar një çështje, përdorni «Eksporto (zip + hash)…»: zip-i shoqërohet me gjurmën e tij dhe një vërtetim PDF.
+- **Verifikimi i një çështjeje të marrë**: marrësi hap skedën Çështjet, shtyp «Verifiko një çështje të marrë…» dhe zgjedh zip-in (me `.sha256` e tij dhe vërtetimin PDF pranë). Pa rrjet, WebSnex rikontrollon gjurmën e zip-it dhe e krahason me vërtetimin, pastaj `seal.json`, zinxhirin e regjistrit të auditimit, gjurmën e çdo skedari, manifestet e seancave me nënshkrim dhe vulë kohore RFC 3161, dhe i lidh certifikatat me rrënjët e besuara të Windows ose me dosjen `trust` pranë programit (ku mund të shtohet, për shembull, rrënja e TSA-së). Rezultati është jeshil ose i kuq, me detaje; revokimi i certifikatave (CRL/OCSP) nuk mund të kontrollohet pa rrjet.
 - **Portativiteti**: kopjoni të gjithë dosjen e programit; çështjet ndjekin vendin e treguar te Destinacioni.

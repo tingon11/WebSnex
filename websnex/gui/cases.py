@@ -217,6 +217,8 @@ class CaseManager(ctk.CTkFrame):
         self.btn_verify.pack(side="left", padx=(theme.GAP, 0))
         self.btn_tsa = button(bar_check, tr("⏱  Marca temporale mancante"), self._late_timestamp, width=230)
         self.btn_tsa.pack(side="left", padx=(theme.GAP, 0))
+        self.btn_received = button(bar_check, tr("🛡  Verifica un caso ricevuto…"), self._verify_received, width=220)
+        self.btn_received.pack(side="left", padx=(theme.GAP, 0))
         bar2 = ctk.CTkFrame(bars, fg_color="transparent")
         bar2.pack(fill="x", pady=(4, 0))
         self.btn_seal = button(bar2, tr("⛓  Chiudi e sigilla il caso…"), self._seal, danger=True, width=220)
@@ -318,6 +320,7 @@ class CaseManager(ctk.CTkFrame):
             self._verdict = None                     # l'esito vale per il caso su cui è stato chiesto
             paint_verdict(self.verdict, None)
         self.btn_new.configure(state="disabled" if self.busy else "normal")
+        self.btn_received.configure(state="disabled" if self.busy else "normal")
         self.btn_verify.configure(text=tr("Verifica lo zip") if self.archive_mode else tr("Verifica il sigillo"))
         card = self.current_card
         if card:
@@ -666,6 +669,31 @@ class CaseManager(ctk.CTkFrame):
                 self._verdict_details()
         self._job(tr("Controllo i registri del caso {number}…", number=c.number),
                   lambda p: cases.check_logs(c.root, p), finished)
+
+    def _verify_received(self) -> None:
+        """Caso sigillato ricevuto da un altro operatore (zip esportato o cartella): verifica completa, senza rete."""
+        if self.busy:
+            return
+        path = filedialog.askopenfilename(
+            parent=self.app, title=tr("Zip del caso ricevuto (o seal.json nella cartella del caso)"),
+            filetypes=[(tr("Caso WebSnex"), "*.zip seal.json"), (tr("Tutti i file"), "*.*")])
+        if not path:
+            return
+        name = os.path.basename(path) if path.lower().endswith(".zip") else os.path.basename(os.path.dirname(path))
+        self._verdict = None
+        paint_verdict(self.verdict, None)
+
+        def finished(res):
+            ok, lines = res
+            title = tr("Caso ricevuto {name} · verifica offline", name=name)
+            text = (tr("Caso ricevuto {name}: sigillo INTEGRO, verificato senza rete. Clicca per i dettagli.", name=name)
+                    if ok else tr("Caso ricevuto {name}: sigillo NON INTEGRO. Clicca per i dettagli.", name=name))
+            self._verdict = (self.current.root if self.current else "", title, lines, ok)
+            paint_verdict(self.verdict, ok, text)
+            self.say(tr("Verifica del caso ricevuto terminata."), "ok" if ok else "err")
+            info_window(self.app, self.fonts, title, lines, ok)
+        self._job(tr("Verifico il caso ricevuto (senza rete)…"),
+                  lambda p: cases.verify_received(path, WORK_DIR, p), finished)
 
     def _verdict_details(self) -> None:
         if self._verdict:

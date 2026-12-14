@@ -230,7 +230,7 @@ def check_session_manifest(case_root: str, sid: str) -> dict:
         res["signature"] = {"ok": r.get("ok"), "error": r.get("error", ""), "signer": sig.get("subject_cn", ""),
                             "issuer": sig.get("issuer_cn", ""), "serial": sig.get("serial", ""),
                             "signing_time_utc": r.get("signing_time_utc", ""), "p7s_sha256": r.get("p7s_sha256", ""),
-                            "text": pki.describe_check("firma", r)}
+                            "text": pki.describe_check(tr("firma"), r)}
     data = _read_json(mpath)
     side = os.path.join(folder, "manifest.json.sha256")
     try:
@@ -563,10 +563,166 @@ def verify_seal(case_root: str, progress: Callable[[str], None] = lambda _t: Non
                 if r.get("ok") is False:
                     ok = False
                 out.append(tr("sessione {sid}: ", sid=sid) + pki.describe_check(kind, r))
+                anchor = pki.describe_anchor(kind, r)
+                if anchor:
+                    out.append(tr("sessione {sid}: ", sid=sid) + anchor)
             elif s.get("manifest_timestamp" if suffix == pki.TSR_SUFFIX else "manifest_signature"):
                 ok = False
                 out.append(tr("sessione {sid}: {kind} del manifest MANCANTE (era presente al sigillo)", sid=sid, kind=kind))
     return ok, out
+
+
+def _pdf_text(path: str) -> str | None:
+    """Testo di un PDF senza spazi né a capo (per cercarvi un'impronta), None se non leggibile."""
+    try:
+        from pypdf import PdfReader
+        return "".join("".join((pg.extract_text() or "").split()) for pg in PdfReader(path).pages).lower()
+    except Exception:  # noqa: BLE001 - pypdf mancante o PDF non leggibile
+        return None
+
+
+def _sidecar(path: str) -> str:
+    try:
+        with open(path + ".sha256", encoding="utf-8") as f:
+            return f.read().split()[0].lower()
+    except (OSError, IndexError):
+        return ""
+
+
+def _find_case_root(folder: str) -> str:
+    """La cartella con seal.json: quella data o una sua sottocartella (fino a due livelli)."""
+    for root, dirs, names in os.walk(folder):
+        if SEAL_FILE in names or AUDIT_FILE in names:
+            return root
+        if os.path.relpath(root, folder).count(os.sep) >= 1:
+            dirs[:] = []
+    return ""
+
+
+def _uncovered(case_root: str) -> list[str]:
+    """File delle sessioni non elencati nel manifest della loro sessione (quindi non coperti da marca e firma)."""
+    out = []
+    for name in sorted(os.listdir(case_root)):
+        folder = os.path.join(case_root, name)
+        mpath = os.path.join(folder, "manifest.json")
+        if not os.path.isfile(mpath):
+            continue
+        listed = {str(i.get("file", "")) for i in _read_json(mpath).get("files", [])}
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if os.path.join(root, d) != os.path.join(folder, "profile")]
+            for n in names:
+                rel = os.path.relpath(os.path.join(root, n), folder).replace(os.sep, "/")
+                if rel not in listed and not rel.startswith("manifest.json"):
+                    out.append(f"{name}/{rel}")
+    return out
+
+
+def verify_received(path: str, work_dir: str, progress: Callable[[str], None] = lambda _t: None) -> tuple[bool, list[str]]:
+    """Verifica, senza rete, un caso sigillato ricevuto da un altro operatore: lo zip esportato (con accanto, se
+    ci sono, .sha256, attestazione di esportazione in PDF e archivio.json) oppure la cartella del caso.
+    Nulla viene scritto accanto ai file ricevuti: lo zip si estrae in una cartella temporanea, poi cancellata.
+    Controlli: impronta dello zip, impronte nell'attestazione, sigillo (seal.json, registro di audit a catena,
+    impronta di ogni file), manifest di ogni sessione con firma CMS e marca temporale RFC 3161 ricontrollate
+    crittograficamente e collegate, se possibile, a una radice fidata presente sul computer."""
+    out = [tr("Verifica eseguita su questo computer, senza alcun accesso alla rete."), ""]
+    ok = True
+    tmp = ""
+    path = os.path.normpath(path)
+    try:
+        if os.path.isfile(path) and path.lower().endswith(".zip"):
+            progress(tr("calcolo l'impronta dello zip…"))
+            digest = custody.file_hashes(path)["sha256"]
+            out.append(tr("Zip: {name}", name=os.path.basename(path)))
+            out.append(tr("SHA-256 dello zip: {digest}", digest=digest))
+            side = _sidecar(path)
+            if not side:
+                out.append(tr("⚠ manca {x}: confronta l'impronta con quella comunicata dal mittente",
+                              x=os.path.basename(path) + ".sha256"))
+            elif side == digest:
+                out.append(tr("✓ coincide con {x}", x=os.path.basename(path) + ".sha256"))
+            else:
+                ok = False
+                out.append(tr("✗ NON coincide con {x} ({side})", x=os.path.basename(path) + ".sha256", side=side))
+            card = _read_json(path[:-4] + "." + ARCHIVE_INFO)
+            if card.get("zip_sha256"):
+                good = str(card["zip_sha256"]).lower() == digest
+                ok &= good
+                out.append((tr("✓ coincide con la scheda dell'archivio") if good
+                            else tr("✗ NON coincide con la scheda dell'archivio")))
+            pdf = path[:-4] + "-esportazione.pdf"
+            pdf_text = None
+            if os.path.isfile(pdf):
+                pdf_text = _pdf_text(pdf)
+                if pdf_text is None:
+                    out.append(tr("⚠ attestazione di esportazione non leggibile: confronta a vista l'impronta "
+                                  "stampata con quella qui sopra"))
+                elif digest in pdf_text:
+                    out.append(tr("✓ l'impronta dello zip compare nell'attestazione di esportazione ({x})",
+                                  x=os.path.basename(pdf)))
+                else:
+                    ok = False
+                    out.append(tr("✗ l'impronta dello zip NON compare nell'attestazione di esportazione ({x})",
+                                  x=os.path.basename(pdf)))
+                pside = _sidecar(pdf)
+                if pside:
+                    good = pside == custody.file_hashes(pdf)["sha256"]
+                    ok &= good
+                    out.append(tr("✓ attestazione integra (coincide con il suo .sha256)") if good
+                               else tr("✗ l'attestazione NON coincide con il suo .sha256"))
+            else:
+                out.append(tr("⚠ attestazione di esportazione non trovata accanto allo zip: confronta l'impronta "
+                              "con quella stampata sull'attestazione ricevuta"))
+            progress(tr("verifico lo zip contro seal.json…"))
+            problems = _check_zip(path, progress)
+            if problems:
+                ok = False
+                out += [tr("✗ contenuto dello zip NON coincidente con seal.json")] + problems
+                return False, out
+            out.append(tr("✓ contenuto dello zip coincidente con seal.json, file per file"))
+            os.makedirs(work_dir, exist_ok=True)
+            tmp = os.path.join(work_dir, f"verifica-{digest[:12]}-{os.getpid()}")
+            if os.path.exists(tmp):
+                _rmtree(tmp)
+            os.makedirs(tmp)
+            progress(tr("estraggo lo zip in una cartella temporanea…"))
+            with zipfile.ZipFile(path) as z:
+                for name in z.namelist():
+                    if name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/") or ":" in name:
+                        raise RuntimeError(tr("nome non valido nell'archivio: {name}", name=name))
+                z.extractall(tmp)
+            case_root = _find_case_root(tmp)
+        else:
+            folder = os.path.dirname(path) if os.path.isfile(path) else path
+            case_root = _find_case_root(folder)
+            pdf_text = None
+            out.append(tr("Cartella del caso: {x}", x=case_root or folder))
+        if not case_root or not is_sealed(case_root):
+            return False, out + [tr("✗ non è un caso sigillato di WebSnex (manca seal.json)")]
+        seal_digest = custody.file_hashes(os.path.join(case_root, SEAL_FILE))["sha256"]
+        out.append(tr("SHA-256 di seal.json: {digest}", digest=seal_digest))
+        if pdf_text:
+            good = seal_digest in pdf_text
+            ok &= good
+            out.append(tr("✓ l'impronta di seal.json compare nell'attestazione di esportazione") if good
+                       else tr("✗ l'impronta di seal.json NON compare nell'attestazione di esportazione"))
+        out.append("")
+        logs_ok, lines = check_logs(case_root, progress)
+        ok &= logs_ok
+        out += lines
+        extra = _uncovered(case_root)
+        if extra:
+            out += ["", tr("⚠ file delle sessioni non elencati nel manifest della sessione (coperti dal solo "
+                           "sigillo del caso, non da firma e marca temporale):")] + [f"   {x}" for x in extra]
+        out += ["", tr("Limiti: senza rete non si controlla la revoca dei certificati (CRL/OCSP); seal.json, i "
+                       "report e il registro di audit sono protetti da impronte e catena di hash, mentre firma e "
+                       "marca temporale coprono il manifest di ogni sessione.")]
+        return ok, out
+    finally:
+        if tmp:
+            try:
+                _rmtree(tmp)
+            except OSError:
+                pass
 
 
 def check_logs(case_root: str, progress: Callable[[str], None] = lambda _t: None) -> tuple[bool, list[str]]:

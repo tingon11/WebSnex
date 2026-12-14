@@ -390,4 +390,5 @@ Every line of `audit.jsonl` holds UTC and local time, session, operator, PC name
 - **TSA unreachable**: the session closes anyway; request the timestamp later with «Missing timestamp».
 - **Language**: it can be changed only with the forensic browser closed.
 - **Export**: to hand over a case use «Export (zip + hash)…»: the zip comes with its hash and a PDF attestation.
+- **Verifying a received case**: the recipient opens the Cases tab, presses «Verify a received case…» and picks the zip (keeping its `.sha256` and the PDF attestation next to it). Without network, WebSnex rechecks the zip hash and compares it with the attestation, then `seal.json`, the audit log chain, the hash of every file, the session manifests with signature and RFC 3161 timestamp, and chains the certificates to the Windows trusted roots or to the `trust` folder next to the program (where you can add, for example, the TSA root). The result is green or red, with the details; certificate revocation (CRL/OCSP) cannot be checked without network.
 - **Portability**: copy the whole program folder; cases follow the folder set in Destination.
