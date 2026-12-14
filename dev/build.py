@@ -85,6 +85,9 @@ def main() -> None:
         z.write(os.path.join(ROOT, "README.it.md"), f"{name}/README.it.md")
         z.write(os.path.join(ROOT, "LICENSE"), f"{name}/LICENSE")
         z.write(os.path.join(ROOT, "NOTICE"), f"{name}/NOTICE")
+        notes = os.path.join(DIST, f"RELEASE_NOTES-{__version__}.md")
+        if os.path.isfile(notes):
+            z.write(notes, f"{name}/RELEASE_NOTES-{__version__}.md")
     with open(zpath + ".sha256", "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"{sha256(zpath)}  {os.path.basename(zpath)}\n")
     print("exe ", exe, os.path.getsize(exe), sha256(exe))
