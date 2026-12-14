@@ -111,6 +111,15 @@ ricontrollate alla chiusura del caso e da "Verifica il sigillo". Si verificano a
 
 Librerie: `cryptography` (Apache-2.0 / BSD-3-Clause) e `asn1crypto` (MIT).
 
+## Licenza
+
+Copyright (C) 2026 Andrea Cumini - [www.osintinfo.net](https://www.osintinfo.net)
+
+WebSnex è software libero distribuito con la [GNU General Public License versione 3](LICENSE), con i termini
+aggiuntivi di attribuzione previsti dalla sezione 7 e descritti in [NOTICE](NOTICE): ogni copia e ogni
+versione modificata deve conservare l'attribuzione all'autore, nei file e nell'interfaccia, e le versioni
+modificate devono dichiarare di derivare da WebSnex con il link a questo repository.
+
 ## Archivio HAR e filmato della sessione (scheda "Prove")
 
 - **Archivio HAR 1.2** (`network/session.har`): costruito alla chiusura da `network/http-log.jsonl` (eventi

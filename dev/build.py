@@ -82,6 +82,9 @@ def main() -> None:
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(exe, f"{name}/WebSnex.exe")
         z.write(os.path.join(ROOT, "README.md"), f"{name}/README.md")
+        z.write(os.path.join(ROOT, "README.it.md"), f"{name}/README.it.md")
+        z.write(os.path.join(ROOT, "LICENSE"), f"{name}/LICENSE")
+        z.write(os.path.join(ROOT, "NOTICE"), f"{name}/NOTICE")
     with open(zpath + ".sha256", "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"{sha256(zpath)}  {os.path.basename(zpath)}\n")
     print("exe ", exe, os.path.getsize(exe), sha256(exe))

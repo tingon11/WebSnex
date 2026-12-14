@@ -150,3 +150,13 @@ check.torproject.org). DNS: system, Google, Cloudflare, Quad9 or custom servers 
 Before browsing WebSnex records the public exit IP, DNS, whois and traceroute of the start site; onion services
 skip DNS, whois and traceroute. The optional packet copy (pcapng, Windows pktmon, no Npcap) contains only the
 forensic browser's traffic and needs administrator rights.
+
+## License
+
+Copyright (C) 2026 Andrea Cumini - [www.osintinfo.net](https://www.osintinfo.net)
+
+WebSnex is free software released under the [GNU General Public License version 3](LICENSE), with
+additional attribution terms under section 7 described in [NOTICE](NOTICE): every copy and every modified
+version must keep the author attribution, both in the files and in the interface, and modified versions must
+say they are based on WebSnex and link to this repository. Third-party components and trademarks are listed in
+[NOTICE](NOTICE).
